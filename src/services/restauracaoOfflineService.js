@@ -1,3 +1,4 @@
+import { armazenamentoOffline, perfilOfflineAtivo } from './armazenamentoOffline.js';
 import { salvarArquivoSeguro } from './filesystemService.js';
 import { temConexaoInternetUtil } from './networkQualityService.js';
 import { supabase } from './supabase.js';
@@ -38,7 +39,7 @@ const extrairNomeUnidade = (registro) => String(
 
 const lerUnidadesLocais = (condominioId) => {
   try {
-    const raw = localStorage.getItem(`unidades_${condominioId}`);
+    const raw = armazenamentoOffline.getItem(`unidades_${condominioId}`);
     if (!raw) return [];
     const unidades = JSON.parse(raw);
     return Array.isArray(unidades) ? ordenarUnidadesNatural(unidades) : [];
@@ -51,7 +52,7 @@ const persistirUnidadesLocais = async (condominioId, unidades) => {
   const ordenadas = ordenarUnidadesNatural(unidades);
   if (ordenadas.length === 0) return false;
 
-  localStorage.setItem(`unidades_${condominioId}`, JSON.stringify(ordenadas));
+  armazenamentoOffline.setItem(`unidades_${condominioId}`, JSON.stringify(ordenadas));
   await salvarArquivoSeguro(`unidades_${condominioId}.json`, JSON.stringify(ordenadas));
 
   if (typeof window !== 'undefined') {
@@ -136,8 +137,8 @@ const restaurarLeiturasAnteriores = ({ detalhes, planilhas, condominios, idsPorN
   for (const [chaveGrupo, leituras] of gruposApp) {
     const [condominioId, servico] = chaveGrupo.split('__');
     // Um ciclo local (inclusive ainda offline) é mais recente que a restauração.
-    if (localStorage.getItem(`leituras_anteriores_${condominioId}_${servico}`) !== null) continue;
-    localStorage.setItem(
+    if (armazenamentoOffline.getItem(`leituras_anteriores_${condominioId}_${servico}`) !== null) continue;
+    armazenamentoOffline.setItem(
       `leituras_anteriores_${condominioId}_${servico}`,
       JSON.stringify(leituras)
     );
@@ -146,8 +147,8 @@ const restaurarLeiturasAnteriores = ({ detalhes, planilhas, condominios, idsPorN
   for (const [chaveGrupo, leituras] of gruposPlanilha) {
     const [condominioId, servico] = chaveGrupo.split('__');
     const chaveLocal = `leituras_anteriores_${condominioId}_${servico}`;
-    if (!localStorage.getItem(chaveLocal)) {
-      localStorage.setItem(chaveLocal, JSON.stringify([...leituras.values()]));
+    if (!armazenamentoOffline.getItem(chaveLocal)) {
+      armazenamentoOffline.setItem(chaveLocal, JSON.stringify([...leituras.values()]));
     }
   }
 };
@@ -157,13 +158,16 @@ const restaurarLeiturasAnteriores = ({ detalhes, planilhas, condominios, idsPorN
  * sem internet depois do primeiro acesso autenticado.
  */
 export const restaurarDadosParaUsoOffline = async ({ userId, onProgress } = {}) => {
-  if (!userId || !supabase) return { status: 'indisponivel', restaurados: 0, total: 0 };
+  const perfil = perfilOfflineAtivo();
+  const indisponivel = { status: 'indisponivel', restaurados: 0, total: 0 };
+  if (!userId || perfil?.userId !== userId || !supabase) return indisponivel;
   if (!(await temConexaoInternetUtil())) {
     return { status: 'offline', restaurados: 0, total: 0 };
   }
 
   const condominios = await buscarCondominios();
-  localStorage.setItem('condominios_cache', JSON.stringify(condominios));
+  if (perfilOfflineAtivo() !== perfil) return indisponivel;
+  armazenamentoOffline.setItem('condominios_cache', JSON.stringify(condominios));
 
   const total = condominios.length;
   onProgress?.({ atual: 0, total });
@@ -176,6 +180,7 @@ export const restaurarDadosParaUsoOffline = async ({ userId, onProgress } = {}) 
   const chavesPlanilha = [...new Set([...ids, ...[...idsPorNome].filter(([, id]) => id !== null).map(([nome]) => nome)])];
 
   const equipeDisponivel = await servidorSuportaEquipe(supabase);
+  if (perfilOfflineAtivo() !== perfil) return indisponivel;
   const consultaDetalhes = () => {
     const campos = 'unidade_id, condominio_nome, servico, leitura_atual, data_leitura';
     const consulta = supabase.from('leituras_detalhes').select(equipeDisponivel ? campos + ', condominio_id' : campos);
@@ -199,6 +204,7 @@ export const restaurarDadosParaUsoOffline = async ({ userId, onProgress } = {}) 
       .order('atualizado_em', { ascending: true })
       .order('id')),
   ]);
+  if (perfilOfflineAtivo() !== perfil) return indisponivel;
 
   restaurarLeiturasAnteriores({ detalhes, planilhas, condominios, idsPorNome });
 
@@ -217,6 +223,7 @@ export const restaurarDadosParaUsoOffline = async ({ userId, onProgress } = {}) 
   let semDados = 0;
 
   for (let indice = 0; indice < condominios.length; indice += 1) {
+    if (perfilOfflineAtivo() !== perfil) return indisponivel;
     const condominio = condominios[indice];
     const condominioId = String(condominio.id);
     const cacheExistente = lerUnidadesLocais(condominioId);

@@ -1,6 +1,7 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { unidadeSemMedidor } from './unidadesSemMedidorService';
 import { customAlert } from '../components/CustomPrompt/CustomPrompt';
-import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Filesystem, Directory, Encoding } from './arquivosOffline.js';
 import { Share } from '@capacitor/share';
 import { supabase } from './supabase.js';
 import { parseLeituraNumerica } from '../utils/leituraNumerica.js';
@@ -75,7 +76,7 @@ export const LeituraService = {
     ];
 
     for (const ch of chavesPossiveis) {
-      const val = localStorage.getItem(ch);
+      const val = armazenamentoOffline.getItem(ch);
       if (val !== null && val !== undefined && String(val).trim() !== '') {
         return val;
       }
@@ -85,15 +86,14 @@ export const LeituraService = {
     if (condIdStr) {
       try {
         const prefix = `valor_${condIdStr}_`.toLowerCase();
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
+        for (const key of armazenamentoOffline.chaves()) {
           if (key && key.toLowerCase().startsWith(prefix)) {
             const keyLower = key.toLowerCase();
             const uniLower = unidadeStr.toLowerCase();
             const srvLower = servicoKey.toLowerCase();
 
             if (keyLower.includes(uniLower) && keyLower.includes(srvLower)) {
-              const val = localStorage.getItem(key);
+              const val = armazenamentoOffline.getItem(key);
               if (val !== null && val !== undefined && String(val).trim() !== '') {
                 return val;
               }
@@ -105,7 +105,7 @@ export const LeituraService = {
 
     // 4. Busca na fila de sincronização offline ESTRITAMENTE DENTRO DO CONDOMÍNIO
     try {
-      const fila = JSON.parse(localStorage.getItem('fila_sync_auto') || '[]');
+      const fila = JSON.parse(armazenamentoOffline.getItem('fila_sync_auto') || '[]');
       if (Array.isArray(fila)) {
         const item = fila.find(
           f =>
@@ -122,7 +122,7 @@ export const LeituraService = {
     // 5. Busca na fila de pendências offline ESTRITAMENTE DENTRO DO CONDOMÍNIO
     try {
       const pendencias = JSON.parse(
-        localStorage.getItem('leituras_pendentes') || localStorage.getItem('pendencias_offline') || '[]'
+        armazenamentoOffline.getItem('leituras_pendentes') || armazenamentoOffline.getItem('pendencias_offline') || '[]'
       );
       if (Array.isArray(pendencias)) {
         const item = pendencias.find(
@@ -176,7 +176,7 @@ export const LeituraService = {
 
       // 2. localStorage
       try {
-        const salvas = localStorage.getItem(`unidades_${condId}`);
+        const salvas = armazenamentoOffline.getItem(`unidades_${condId}`);
         if (salvas) {
           const parsed = JSON.parse(salvas);
           if (Array.isArray(parsed) && parsed.length > 0) {

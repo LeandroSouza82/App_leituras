@@ -3,7 +3,7 @@ import { sincronizarNomePlanilhaUcondo } from '../../services/ucondoNomeService'
 import { customAlert, customConfirm, customConfirmDestrutivo } from '../../components/CustomPrompt/CustomPrompt';
 import React, { useState, useRef } from 'react';
 import { X, Upload, Hash, Plus, Save, Settings2, Trash2, Loader2 } from 'lucide-react';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from '../../services/arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { FilePickerService } from '../../services/filePickerService';
 import { UCondoImportService } from '../../services/ucondoImportService';

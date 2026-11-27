@@ -5,6 +5,7 @@ import {
   enfileirarLeituraPersistida, removerItemConfirmado, atualizarItemPersistido,
   prepararContaOffline, encerrarContaOffline, contaOfflineAtiva, capturarContextoSync, obterIdentificadorLeitura, resumirPendenciasOffline,
 } from '../src/services/offlineQueueStorage.js';
+import { armazenamentoOffline } from '../src/services/armazenamentoOffline.js';
 
 const aparelho = () => {
   const data = new Map();
@@ -87,6 +88,7 @@ test('atualizar caminho não altera uma revisão diferente da que estava sendo e
 
 test('logout e reentrada na mesma conta preservam filas, fotos e estado pendente', () => {
   const { storage, data } = aparelho();
+  storage.setItem(OFFLINE_OWNER_KEY, 'conta-A');
   prepararContaOffline('conta-A', storage);
   storage.setItem('fila_sync_auto', JSON.stringify([item()]));
   storage.setItem('foto_path_cond-1_A-101_agua', 'Backups/Condo/AptoA-101_AGUA.jpg');
@@ -99,23 +101,49 @@ test('logout e reentrada na mesma conta preservam filas, fotos e estado pendente
   assert.deepEqual(data, antes);
 });
 
-test('outra conta não abre estado offline preservado; dados permanecem intactos', () => {
+test('outra conta entra com seus próprios dados e a conta original recupera a fila e a foto legadas', () => {
   const { storage, data } = aparelho();
+  storage.setItem(OFFLINE_OWNER_KEY, 'conta-A');
   prepararContaOffline('conta-A', storage);
   storage.setItem('fila_sync_condominios', JSON.stringify([{ id: 'sem-dono-legado' }]));
+  const foto = 'foto_path_cond-1_A-101_agua';
+  armazenamentoOffline.setItem(foto, 'Backups/Condo/legada.jpg');
   const antes = new Map(data);
   encerrarContaOffline();
-  assert.throws(() => prepararContaOffline('conta-B', storage), /outra conta/);
-  assert.equal(contaOfflineAtiva(storage), null);
+  prepararContaOffline('conta-B', storage);
+  assert.equal(contaOfflineAtiva(storage), 'conta-B');
+  assert.deepEqual(lerFilaPersistida('fila_sync_condominios'), []);
+  assert.equal(armazenamentoOffline.getItem(foto), null);
   assert.deepEqual(data, antes);
-  assert.equal(donoDoItem(lerFilaPersistida('fila_sync_condominios', storage)[0]), null);
+  armazenamentoOffline.setItem(foto, 'Backups/Condo/nova.jpg');
+  enfileirarLeituraPersistida(item({ leiturista_id: 'conta-B' }));
+  prepararContaOffline('conta-A', storage);
+  assert.equal(armazenamentoOffline.getItem(foto), 'Backups/Condo/legada.jpg');
+  assert.ok(!armazenamentoOffline.chaves().some(key => key.includes('conta-B:')));
+  assert.equal(donoDoItem(lerFilaPersistida('fila_sync_condominios')[0]), null);
+  assert.deepEqual(lerFilaPersistida('fila_sync_auto'), []);
+  prepararContaOffline('conta-B', storage);
+  assert.equal(armazenamentoOffline.getItem(foto), 'Backups/Condo/nova.jpg');
+  assert.equal(donoDoItem(lerFilaPersistida('fila_sync_auto')[0]), 'conta-B');
 });
 
-test('troca é permitida em aparelho sem dados offline; dono divergente ou ausência nunca autorizam envio', () => {
+test('dados legados sem dono ficam preservados, enquanto duas contas novas usam espaços separados', () => {
   const { storage } = aparelho();
+  storage.setItem('condominios_cache', 'dados antigos sem dono');
   prepararContaOffline('conta-A', storage);
+  assert.equal(armazenamentoOffline.getItem('condominios_cache'), null);
+  armazenamentoOffline.setItem('condominios_cache', 'dados A');
   prepararContaOffline('conta-B', storage);
-  assert.equal(storage.getItem(OFFLINE_OWNER_KEY), 'conta-B');
+  assert.deepEqual(armazenamentoOffline.chaves(), []);
+  armazenamentoOffline.setItem('condominios_cache', 'dados B');
+  assert.deepEqual(armazenamentoOffline.chaves(), ['condominios_cache']);
+  assert.equal(storage.getItem(OFFLINE_OWNER_KEY), null);
+  assert.equal(storage.getItem('condominios_cache'), 'dados antigos sem dono');
+  prepararContaOffline('conta-A', storage);
+  assert.equal(armazenamentoOffline.getItem('condominios_cache'), 'dados A');
+  encerrarContaOffline();
+  assert.equal(armazenamentoOffline.getItem('condominios_cache'), null);
+  assert.throws(() => armazenamentoOffline.setItem('condominios_cache', 'sem sessão'), /desconectada/);
   assert.equal(donoDoItem({ leiturista_id: 'conta-A', _offline_user_id: 'conta-B' }), null);
   assert.equal(donoDoItem({}), null);
 });
@@ -138,6 +166,8 @@ test('sessão capturada usa identidade verificada e conserva o token original', 
   encerrarContaOffline();
   assert.throws(captured.assertActive, /desconectada/);
   assert.throws(captured.client.guard, /desconectada/);
+  prepararContaOffline('conta-A', storage);
+  assert.throws(captured.assertActive, /desconectada/);
 });
 
 test('troca de conta durante getUser cancela o ciclo sem criar cliente de envio', async () => {

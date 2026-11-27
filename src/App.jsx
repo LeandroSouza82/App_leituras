@@ -485,6 +485,16 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
 
 const CHAVE_CONVITE_PENDENTE = 'fast_leituras_convite_pendente';
 
+async function limparNotificacoesDaConta() {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await NotificationService.cancelAll();
+    await LocalNotifications.removeAllDeliveredNotifications();
+  } catch (error) {
+    console.warn('Erro ao limpar notificações locais:', error);
+  }
+}
+
 const App = () => {
   const [convite, setConvite] = useState(() => {
     const salvo = localStorage.getItem(CHAVE_CONVITE_PENDENTE);
@@ -511,15 +521,32 @@ const App = () => {
     exactAlarmStatus: 'denied',
   });
   const [pendingNotificationAction, setPendingNotificationAction] = useState(null);
+  const contaDaPagina = useRef(null);
+  const recarregandoConta = useRef(false);
 
   const handleSplashFinish = useCallback(() => {
     setShowSplash(false);
   }, []);
 
   const handleLoginSuccess = useCallback((nextSession) => {
+    if (recarregandoConta.current) return;
+    const userId = nextSession?.user?.id;
+    if (userId && contaDaPagina.current && contaDaPagina.current !== userId) {
+      // A nova sessão já foi salva pelo SDK. Uma página nova impede que
+      // callbacks, fotos e estados React da conta anterior sejam reaproveitados.
+      recarregandoConta.current = true;
+      encerrarContaOffline();
+      setSession(null);
+      void limparNotificacoesDaConta().finally(() => window.location.reload());
+      return;
+    }
     try {
-      if (nextSession?.user?.id) prepararContaOffline(nextSession.user.id);
-      else encerrarContaOffline();
+      if (userId) {
+        prepararContaOffline(userId);
+        contaDaPagina.current = userId;
+      } else {
+        encerrarContaOffline();
+      }
       setErroContaOffline(null);
       setSession(nextSession);
     } catch (error) {
@@ -630,7 +657,7 @@ const App = () => {
     };
   }, []);
 
-  const handleLogout = useCallback(async () => {
+  const handleLogout = useCallback(async (opcoes) => {
     // Interrompe novos envios antes de revogar a sessão. Filas/fotos não são cache descartável.
     encerrarContaOffline();
     if (Capacitor.isNativePlatform()) {
@@ -640,20 +667,11 @@ const App = () => {
         console.warn('Erro ao deslogar Google Nativo:', err);
       }
 
-      try {
-        const pending = await LocalNotifications.getPending();
-        if (pending.notifications && pending.notifications.length > 0) {
-          const notificationsToCancel = pending.notifications.map(n => ({ id: n.id }));
-          await LocalNotifications.cancel({ notifications: notificationsToCancel });
-        }
-        await LocalNotifications.removeAllDeliveredNotifications();
-      } catch (err) {
-        console.warn('Erro ao limpar notificações locais:', err);
-      }
+      await limparNotificacoesDaConta();
     }
 
     if (supabase) {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut(opcoes?.trocarConta ? { scope: 'local' } : undefined);
       if (error) {
         if (session?.user?.id) prepararContaOffline(session.user.id);
         return false;
@@ -759,7 +777,7 @@ const App = () => {
     return (
       <div className="legal-consent-loading" role="alert">
         <p>{erroContaOffline}</p>
-        <button type="button" onClick={handleLogout}>Sair e entrar na conta original</button>
+        <button type="button" onClick={handleLogout}>Voltar ao login</button>
       </div>
     );
   }
@@ -828,7 +846,7 @@ const App = () => {
         email={session.user.email}
         contaGoogle={session.user.identities?.some(identidade => identidade.provider === 'google')
           || session.user.app_metadata?.providers?.includes('google') === true}
-        onLogout={handleLogout}
+        onLogout={() => handleLogout({ trocarConta: true })}
         onClose={(aceito) => {
           if (localStorage.getItem(CHAVE_CONVITE_PENDENTE) !== convite) return;
           if (aceito) setAbrirLeituras(true);
@@ -841,6 +859,7 @@ const App = () => {
 
   return (
     <MainApp
+      key={session.user.id}
       userId={session.user.id}
       abrirLeituras={abrirLeituras}
       onLogout={handleLogout}

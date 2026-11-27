@@ -1,10 +1,11 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { supabase, criarClienteParaToken } from './supabase';
 import { exigirContaOffline, capturarContextoSync } from './offlineQueueStorage';
 
 const chave = id => `sem_medidor_${exigirContaOffline()}_${id}`;
 export const lerUnidadesSemMedidor = id => {
   if (!id) return {};
-  const raw = localStorage.getItem(chave(id));
+  const raw = armazenamentoOffline.getItem(chave(id));
   try {
     const mapa = JSON.parse(raw || '{}');
     if (!mapa || Array.isArray(mapa) || typeof mapa !== 'object') return {};
@@ -23,7 +24,7 @@ export async function carregarUnidadesSemMedidor(id) {
   contexto.assertActive();
   if (error) throw error;
   const mapa = Object.fromEntries((data || []).map(u => [u.nome, u.servicos_sem_medidor || []]));
-  localStorage.setItem(chave(id), JSON.stringify(mapa));
+  armazenamentoOffline.setItem(chave(id), JSON.stringify(mapa));
   return mapa;
 }
 
@@ -39,6 +40,6 @@ export async function definirUnidadeSemMedidor(id, unidade, servico, dispensada)
   if (error) throw error;
   const mapa = lerUnidadesSemMedidor(id);
   mapa[unidade] = data || [];
-  localStorage.setItem(chave(id), JSON.stringify(mapa));
+  armazenamentoOffline.setItem(chave(id), JSON.stringify(mapa));
   return mapa;
 }

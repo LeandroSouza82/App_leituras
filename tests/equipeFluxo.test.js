@@ -18,7 +18,7 @@ const proprio = { id: 'proprio', nome: 'Dona Cacilda', compartilhado: false };
 async function carregar(dados) {
   const consultas = [];
   const rpcs = [];
-  const cache = new Map();
+  const cache = new Map([['fastleituras_offline_owner_v1', 'membro']]);
   function consulta(tabela) {
     const filtros = [];
     const periodo = {};
@@ -56,7 +56,7 @@ async function carregar(dados) {
   };
   const resultado = await build({
     stdin: {
-      contents: "export * from './src/services/equipeService.js'; export * from './src/services/restauracaoOfflineService.js';",
+      contents: "export * from './src/services/equipeService.js'; export * from './src/services/restauracaoOfflineService.js'; export { ativarArmazenamentoOffline } from './src/services/armazenamentoOffline.js';",
       resolveDir: process.cwd(),
     },
     bundle: true, write: false, format: 'esm',
@@ -73,6 +73,7 @@ async function carregar(dados) {
     } }],
   });
   const app = await import('data:text/javascript;base64,' + Buffer.from(resultado.outputFiles[0].text + '\n// ' + crypto.randomUUID()).toString('base64'));
+  app.ativarArmazenamentoOffline('membro');
   return { app, consultas, rpcs, cache };
 }
 

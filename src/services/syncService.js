@@ -1,5 +1,6 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { Network } from '@capacitor/network';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from './arquivosOffline.js';
 import { supabase, criarClienteParaToken } from './supabase';
 import {
   lerFilaPersistida, gravarFilaPersistida, enfileirarLeituraPersistida,
@@ -342,7 +343,7 @@ export async function sincronizarFilaEmBackground() {
   let idsFilaNoInicio = null;
 
   try {
-    localStorage.setItem('sync_debug', JSON.stringify({
+    armazenamentoOffline.setItem('sync_debug', JSON.stringify({
       iniciou: true,
       etapa: 'INICIO',
       quantidadeFila: readFilaSync().length,
@@ -511,7 +512,7 @@ export async function sincronizarFilaEmBackground() {
 
         if (readFilaSync().length === 0) {
           try {
-            localStorage.removeItem('sync_ultimo_erro');
+            armazenamentoOffline.removeItem('sync_ultimo_erro');
           } catch (cleanupErr) {
             console.warn('Não foi possível limpar o diagnóstico antigo de sincronização:', cleanupErr);
           }
@@ -522,7 +523,7 @@ export async function sincronizarFilaEmBackground() {
       } catch (itemErr) {
         const erroMsg = itemErr?.message || String(itemErr);
         
-        localStorage.setItem('sync_ultimo_erro', JSON.stringify({
+        armazenamentoOffline.setItem('sync_ultimo_erro', JSON.stringify({
           etapa: etapaSync,
           erro: erroMsg,
           unidade_id: item?.unidade_id,

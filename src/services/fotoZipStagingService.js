@@ -11,7 +11,7 @@
  * NUNCA modifica, move ou exclui arquivos em Directory.Data/Backups.
  */
 
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from './arquivosOffline.js';
 import { interpretarNomeFoto, sanitizarNomeCondominio } from '../utils/zipFotosNaming';
 
 const TMP_ROOT = 'zip_export_tmp';

@@ -36,7 +36,7 @@ const bundled = await build({
 });
 
 const fixture = async () => {
-  const data = new Map();
+  const data = new Map([['fastleituras_offline_owner_v1', 'conta-A']]);
   const events = [];
   globalThis.localStorage = {
     get length() { return data.size; }, key: i => [...data.keys()][i] ?? null,
@@ -248,6 +248,10 @@ test('logout durante upload bloqueia o próximo comando e mantém a pendência',
   f.onRequest = r => { if (r.action === 'upload') { mod.encerrarContaOffline(); f.session = { user: { id: 'conta-B' }, access_token: 'token-B' }; } };
   await mod.sincronizarFilaEmBackground();
   assert.equal(f.requests.filter(r => r.table === 'leituras_detalhes').length, 0);
+  assert.equal(mod.readFilaSync().length, 0);
+  mod.prepararContaOffline('conta-B');
+  assert.equal(mod.readFilaSync().length, 0);
+  mod.prepararContaOffline('conta-A');
   assert.equal(mod.readFilaSync().length, 1);
   assert.equal(mod.readFilaSync()[0].leiturista_id, 'conta-A');
 });

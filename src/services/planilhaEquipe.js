@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Directory, Filesystem } from './arquivosOffline.js';
 import { Share } from '@capacitor/share';
 import { formatarValorLeitura, gerarArquivoConsumos } from './planilhaUcondo.js';
 import { NOMES_SERVICO } from '../utils/servicosCondominio.js';

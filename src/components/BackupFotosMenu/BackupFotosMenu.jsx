@@ -1,7 +1,8 @@
+import { armazenamentoOffline } from '../../services/armazenamentoOffline.js';
 import { customAlert } from '../../components/CustomPrompt/CustomPrompt';
 import ModalConfirmacaoDestrutiva from '../ModalConfirmacaoDestrutiva/ModalConfirmacaoDestrutiva';
 import React, { useState, useEffect } from 'react';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from '../../services/arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload } from 'lucide-react';
@@ -122,9 +123,9 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         
         try {
           const chaveFila = 'fila_sync_auto';
-          let fila = JSON.parse(localStorage.getItem(chaveFila) || '[]');
+          let fila = JSON.parse(armazenamentoOffline.getItem(chaveFila) || '[]');
           let novaFila = fila.filter(f => !itemFilaPertenceAoArquivo(f, item));
-          localStorage.setItem(chaveFila, JSON.stringify(novaFila));
+          armazenamentoOffline.setItem(chaveFila, JSON.stringify(novaFila));
         } catch(e) {}
         
         await carregarPastas();
@@ -151,9 +152,9 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
 
         try {
           const chaveFila = 'fila_sync_auto';
-          let fila = JSON.parse(localStorage.getItem(chaveFila) || '[]');
+          let fila = JSON.parse(armazenamentoOffline.getItem(chaveFila) || '[]');
           let novaFila = fila.filter(f => f.id !== item.id);
-          localStorage.setItem(chaveFila, JSON.stringify(novaFila));
+          armazenamentoOffline.setItem(chaveFila, JSON.stringify(novaFila));
         } catch(e) {}
         
         setOnlinePhotos(prev => prev.filter(p => p.id !== item.id));
@@ -210,10 +211,10 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         // 3. Limpar a fila local somente depois da confirmação da nuvem
         try {
           const chaveFila = 'fila_sync_auto';
-          let fila = JSON.parse(localStorage.getItem(chaveFila) || '[]');
+          let fila = JSON.parse(armazenamentoOffline.getItem(chaveFila) || '[]');
           const pendenciasExcluidas = new Set(backupAtual.arquivos.filter(item => item.isPending).map(item => item.id));
           let novaFila = fila.filter(f => !pendenciasExcluidas.has(f.id));
-          localStorage.setItem(chaveFila, JSON.stringify(novaFila));
+          armazenamentoOffline.setItem(chaveFila, JSON.stringify(novaFila));
         } catch (err) {
           console.error('Erro ao purgar item local da fila:', err);
         }

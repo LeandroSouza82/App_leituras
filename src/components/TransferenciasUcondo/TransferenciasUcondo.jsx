@@ -1,3 +1,4 @@
+import { armazenamentoOffline } from '../../services/armazenamentoOffline.js';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -52,7 +53,7 @@ export default function TransferenciasUcondo({ userId }) {
   const [carregado, setCarregado] = useState(false);
   const [dispensada, setDispensada] = useState(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_DISPENSA_KEY);
+      const raw = armazenamentoOffline.getItem(STORAGE_DISPENSA_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       const periodoAtual = getCurrentMonthKey();
@@ -197,7 +198,7 @@ export default function TransferenciasUcondo({ userId }) {
 
     let assinaturaSalva = null;
     try {
-      const raw = localStorage.getItem(STORAGE_DISPENSA_KEY);
+      const raw = armazenamentoOffline.getItem(STORAGE_DISPENSA_KEY);
       if (raw) assinaturaSalva = JSON.parse(raw);
     } catch {}
     if (!assinaturaSalva) assinaturaSalva = assinaturaMemoriaRef.current;
@@ -218,7 +219,7 @@ export default function TransferenciasUcondo({ userId }) {
 
     if (!deveOcultar) {
       if (carregado || !assinaturaSalva?.itens) {
-        try { localStorage.removeItem(STORAGE_DISPENSA_KEY); } catch {}
+        try { armazenamentoOffline.removeItem(STORAGE_DISPENSA_KEY); } catch {}
         assinaturaMemoriaRef.current = null;
       }
       setDispensada(false);
@@ -242,7 +243,7 @@ export default function TransferenciasUcondo({ userId }) {
     const assinatura = gerarAssinaturaDispensa({ envios: todosRef.current, periodo: getCurrentMonthKey() });
     assinaturaMemoriaRef.current = assinatura;
     try {
-      localStorage.setItem(STORAGE_DISPENSA_KEY, JSON.stringify(assinatura));
+      armazenamentoOffline.setItem(STORAGE_DISPENSA_KEY, JSON.stringify(assinatura));
     } catch {}
     setDispensada(true);
   }, []);
@@ -264,7 +265,7 @@ export default function TransferenciasUcondo({ userId }) {
 
     let posInicial = null;
     try {
-      const salvo = localStorage.getItem(STORAGE_KEY);
+      const salvo = armazenamentoOffline.getItem(STORAGE_KEY);
       if (salvo) {
         const parsed = JSON.parse(salvo);
         if (isValidSavedPosition(parsed, { windowWidth: window.innerWidth, windowHeight: window.innerHeight })) {
@@ -473,7 +474,7 @@ export default function TransferenciasUcondo({ userId }) {
     aplicarPosicao(snapped, true);
 
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapped));
+      armazenamentoOffline.setItem(STORAGE_KEY, JSON.stringify(snapped));
     } catch {}
   };
 

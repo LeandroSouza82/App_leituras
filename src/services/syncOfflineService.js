@@ -1,3 +1,4 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { customAlert } from '../components/CustomPrompt/CustomPrompt';
 import { temConexaoInternetUtil } from './networkQualityService';
 import { supabase, criarClienteParaToken } from './supabase';
@@ -250,10 +251,10 @@ export const sincronizarCondominiosOffline = async () => {
           });
           if (error) throw error;
           contexto.assertActive();
-          const cache = localStorage.getItem('condominios_cache');
+          const cache = armazenamentoOffline.getItem('condominios_cache');
           if (cache) {
             const condominios = aplicarServicosImportadosPendentes(JSON.parse(cache), activeUserId);
-            localStorage.setItem('condominios_cache', JSON.stringify(condominios));
+            armazenamentoOffline.setItem('condominios_cache', JSON.stringify(condominios));
           }
           removerItemConfirmado(FILA_COND_KEY, cond);
           continue;

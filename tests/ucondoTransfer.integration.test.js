@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 
-const bundled=await build({stdin:{contents:"export * from './src/services/ucondoTransferService.js';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{
+const bundled=await build({stdin:{contents:"export * from './src/services/ucondoTransferService.js'; export { ativarArmazenamentoOffline } from './src/services/armazenamentoOffline.js';",resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',plugins:[{
   name:'transfer-fixture',setup(plugin){
     plugin.onResolve({filter:/supabase$|syncService$|offlineQueueStorage$|networkQualityService$/},args=>({path:args.path,namespace:'fixture'}));
     plugin.onLoad({filter:/.*/,namespace:'fixture'},args=>{
@@ -15,13 +15,14 @@ const bundled=await build({stdin:{contents:"export * from './src/services/ucondo
   },
 }]});
 async function fixture(){
-  const storage=new Map(); globalThis.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
+  const storage=new Map([['fastleituras_offline_owner_v1', 'A']]); globalThis.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   globalThis.window={dispatchEvent(){}};
   const f={user:'A',online:false,uploads:[],calls:[],records:[],pendentes:[]};
   f.supabase={auth:{getSession:async()=>({data:{session:{user:{id:f.user},access_token:'fixture'}}})}};
   f.client={from(){const q={select(){return q},eq(){return q},in(){return Promise.resolve({data:f.records})}};return q},rpc:async(name,args)=>{f.calls.push({name,args});return {data:{id:'server-id'}}}};
   globalThis.__transferFixture=f;
   const api=await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].text+'\n// '+Math.random()).toString('base64'));
+  api.ativarArmazenamentoOffline('A');
   const item={db_id:'reading',leiturista_id:'A',condominio_id:'condo',mes_referencia:'2026-10',unidade_id:'101',servico:'AGUA',condominio_nome:'Condo',leitura_atual:10,photoPath:'backup/photo.jpg'};
   f.input={userId:'A',condominioId:'condo',nome:'Condo',periodo:'2026-10',servicos:['AGUA'],itens:[item]};
   return {f,api,item};

@@ -1,9 +1,10 @@
-import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Filesystem, Directory, Encoding } from './arquivosOffline.js';
 import { criarCicloMensalStorage } from './cicloMensalStorage.js';
 import { exigirContaOffline } from './offlineQueueStorage.js';
 import { enfileirarLeiturasAnteriores } from './syncOfflineService.js';
 import { filesystemService } from './filesystemService.js';
 import { obterLeituraAnterior } from './leiturasAnterioresService.js';
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 
 const ausente = error => error?.code === 'OS-PLUG-FILE-0008'
   || /not found|does not exist|enoent|no such/i.test(String(error?.message || error));
@@ -63,13 +64,7 @@ export const criarArquivoCiclo = (arquivos = Filesystem) => async plano => {
 };
 
 export const cicloMensalService = criarCicloMensalStorage({
-  storage: {
-    get length() { return localStorage.length; },
-    key: index => localStorage.key(index),
-    getItem: key => localStorage.getItem(key),
-    setItem: (key, value) => localStorage.setItem(key, value),
-    removeItem: key => localStorage.removeItem(key),
-  },
+  storage: armazenamentoOffline,
   exigirConta: exigirContaOffline,
   arquivar: criarArquivoCiclo(),
   enfileirar: enfileirarLeiturasAnteriores,
@@ -78,6 +73,6 @@ export const cicloMensalService = criarCicloMensalStorage({
 });
 
 export const cicloJaFinalizado = condId => {
-  const ciclo = JSON.parse(localStorage.getItem(`ciclo_mensal_${condId}`) || 'null');
+  const ciclo = JSON.parse(armazenamentoOffline.getItem(`ciclo_mensal_${condId}`) || 'null');
   return Boolean(ciclo?.finalizado);
 };
