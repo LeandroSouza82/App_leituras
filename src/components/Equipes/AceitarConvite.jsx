@@ -27,11 +27,20 @@ export default function AceitarConvite({ token, email, contaGoogle, onClose, onL
     <main className="convite-pagina">
       <section className="convite-cartao" aria-labelledby="aceitar-convite">
         <h1 id="aceitar-convite">Convite para a equipe</h1>
-        <p>{contaGoogle ? 'Confira a conta Google que vai receber o acesso.' : 'Entre com o Google para aceitar. Se já tem cadastro, use o mesmo Gmail.'}</p>
-        <p><strong>{email}</strong></p>
+        {contaGoogle ? (
+          <>
+            <p>Confira a conta Google que vai receber o acesso.</p>
+            <p><strong>{email}</strong></p>
+          </>
+        ) : (
+          <div className="convite-aviso" role="status">
+            <strong>Este convite exige entrar com o Google.</strong>
+            <p>Você entrou com e-mail e senha{email ? <> (<strong>{email}</strong>)</> : null}. Toque em <strong>Sair e entrar com o Google</strong> e escolha o seu Gmail. O convite continua guardado neste aparelho.</p>
+          </div>
+        )}
         {estado && <p role="alert">{{
           invalido: 'Este convite é inválido, expirou, foi cancelado ou já foi usado por outra conta. Peça um novo link ao gestor.',
-          conta_incorreta: 'Entre com uma conta Google para aceitar o convite.',
+          conta_incorreta: 'Esta conta não tem um Gmail verificado. Toque em Sair e entrar com o Google e escolha o seu Gmail.',
           erro: 'Não foi possível aceitar o convite agora. Confira a conexão e tente de novo.',
         }[estado]}</p>}
         {contaGoogle && estado !== 'invalido' && (
@@ -40,7 +49,14 @@ export default function AceitarConvite({ token, email, contaGoogle, onClose, onL
           </button>
         )}
         <div className="equipes-acoes">
-          <button type="button" className="equipes-secundario" disabled={ocupado} onClick={onLogout}>Trocar de conta</button>
+          <button
+            type="button"
+            className={contaGoogle && estado !== 'conta_incorreta' ? 'equipes-secundario' : 'equipes-primario'}
+            disabled={ocupado}
+            onClick={onLogout}
+          >
+            {contaGoogle && estado !== 'conta_incorreta' ? 'Trocar de conta' : 'Sair e entrar com o Google'}
+          </button>
           <button type="button" className="equipes-secundario" disabled={ocupado} onClick={() => onClose(false)}>Fechar</button>
         </div>
       </section>

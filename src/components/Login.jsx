@@ -5,7 +5,9 @@ import { Capacitor } from '@capacitor/core';
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import { loginGoogleNativo } from '../services/googleAuthService';
 import { criarFluxoEmail, traduzirErroAuth } from '../services/authEmailService';
+import { lerTokenConvite } from '../services/conviteEquipe';
 import './Login.css';
+import './Equipes/Equipes.css';
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
@@ -156,7 +158,58 @@ const RecuperarSenhaModal = ({ isOpen, onClose }) => {
   );
 };
 
-const Login = ({ onLoginSuccess, retornoConfirmacao, conviteEquipe }) => {
+// Permite colar o link quando o app foi aberto sem o convite (por exemplo, pelo botão "Abrir" do instalador).
+const ColarConvite = ({ conviteEquipe, onConviteInformado }) => {
+  const [aberto, setAberto] = useState(false);
+  const [link, setLink] = useState('');
+  const [erro, setErro] = useState('');
+
+  if (!onConviteInformado) return null;
+  if (conviteEquipe) {
+    return <p className="convite-colar" role="status">Convite recebido. Entre com o Google para aceitar.</p>;
+  }
+  if (!aberto) {
+    return (
+      <button type="button" className="login-mode-toggle" onClick={() => setAberto(true)}>
+        Tenho um link de convite
+      </button>
+    );
+  }
+
+  const usar = (event) => {
+    event.preventDefault();
+    const token = lerTokenConvite(link.trim());
+    if (!token) {
+      setErro('Este link não é um convite válido. Copie o link completo da mensagem do WhatsApp.');
+      return;
+    }
+    setErro('');
+    onConviteInformado(token);
+  };
+
+  return (
+    <form className="convite-colar" onSubmit={usar}>
+      <label htmlFor="link-convite"><strong>Cole o link do convite</strong></label>
+      <p>É o link que você recebeu no WhatsApp, começando com https://fastleitura.appviper.com.br/convite</p>
+      <input
+        id="link-convite"
+        type="url"
+        inputMode="url"
+        autoComplete="off"
+        value={link}
+        onChange={(event) => setLink(event.target.value)}
+        placeholder="https://fastleitura.appviper.com.br/convite#token=…"
+      />
+      {erro && <p role="alert" className="equipes-erro">{erro}</p>}
+      <div className="equipes-acoes">
+        <button type="submit" className="equipes-primario" disabled={!link.trim()}>Usar convite</button>
+        <button type="button" className="equipes-secundario" onClick={() => { setAberto(false); setErro(''); }}>Cancelar</button>
+      </div>
+    </form>
+  );
+};
+
+const Login = ({ onLoginSuccess, retornoConfirmacao, conviteEquipe, onConviteInformado }) => {
   const [fluxoEmail] = useState(() => criarFluxoEmail(supabase.auth));
   const [segundosEmail, setSegundosEmail] = useState(0);
   const [modoCadastro, setModoCadastro] = useState(false);
@@ -330,7 +383,7 @@ const Login = ({ onLoginSuccess, retornoConfirmacao, conviteEquipe }) => {
         <div className="login-brand-mark" aria-hidden="true"><LockKeyhole size={25} /></div>
         <span className="login-eyebrow">Fast Leitura</span>
         <h1 id="login-title">{modoCadastro ? 'Crie sua conta' : 'Bem-vindo de volta'}</h1>
-        {conviteEquipe && <p>Entre com sua conta Google para aceitar o convite da equipe.</p>}
+        {conviteEquipe && <p><strong>Convite da equipe recebido.</strong> Toque em <strong>Entrar com o Google</strong> e use o seu Gmail para aceitar.</p>}
         <p className="login-subtitle">
           {modoCadastro ? 'Cadastre-se para sincronizar suas leituras.' : 'Acesse seus condomínios e leituras.'}
         </p>
@@ -478,6 +531,8 @@ const Login = ({ onLoginSuccess, retornoConfirmacao, conviteEquipe }) => {
         <button className="login-mode-toggle" type="button" onClick={alternarModo} disabled={carregando}>
           {modoCadastro ? 'Já tenho uma conta' : 'Ainda não tenho uma conta'}
         </button>
+
+        <ColarConvite conviteEquipe={conviteEquipe} onConviteInformado={onConviteInformado} />
       </section>
 
       <RecuperarSenhaModal

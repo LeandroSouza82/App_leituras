@@ -103,3 +103,34 @@ body:has(.convite-pagina) { margin: 0; }
 .equipes-foto::backdrop { background: #000c; }
 .equipes-foto header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .equipes-foto img { display: block; max-width: 100%; max-height: calc(92dvh - 90px); margin: 8px auto 0; object-fit: contain; }
+
+.convite-subtitulo { margin: 22px 0 4px; font-size: 1.05rem; color: #0e263c; }
+.convite-cartao .convite-botao { display: flex; width: 100%; margin-top: 10px; }
+.convite-passos { margin: 6px 0 4px; padding-left: 22px; color: #40576a; }
+.convite-passos li { margin: 6px 0; }
+.convite-aviso { margin-top: 12px; padding: 12px 14px; border: 1px solid #e8c77a; border-radius: 12px; background: #fff8e6; }
+.convite-aviso p { margin: 4px 0 0; }
+.convite-link {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid #a6c0cf;
+  border-radius: 8px;
+  font: inherit;
+}
+.convite-colar { margin-top: 18px; text-align: left; }
+.convite-colar input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid #a6c0cf;
+  border-radius: 8px;
+  font: inherit;
+}
+.convite-colar p { margin: 4px 0; font-size: .9rem; }

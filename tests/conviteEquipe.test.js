@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { abrirConviteAndroid, APP_ANDROID, lerTokenConvite, linkConvite, ouvirConvitesAndroid, URL_CONVITE, urlApkOficial } from '../src/services/conviteEquipe.js';
+import {
+  abrirConviteAndroid, APP_ANDROID, conviteJaEncerrado, lerTokenConvite, linkConvite, marcarConviteEncerrado,
+  mensagemConviteWhatsApp, ouvirConvitesAndroid, URL_CONVITE, urlApkConvite, urlApkOficial,
+} from '../src/services/conviteEquipe.js';
 
 const token = 'a'.repeat(64);
 
@@ -94,4 +97,52 @@ test('um novo convite recebido pelo app aberto prevalece sobre o link inicial at
   await Promise.resolve();
   assert.deepEqual(recebidos, [atual]);
   cancelar();
+});
+
+function storageFalso() {
+  const dados = new Map();
+  return { getItem: chave => dados.get(chave) ?? null, setItem: (chave, valor) => dados.set(chave, String(valor)) };
+}
+
+test('o app informa se o convite veio do link de abertura ou com o app aberto', async () => {
+  const recebidos = [];
+  let abrir;
+  const cancelar = ouvirConvitesAndroid({
+    async addListener(_, callback) { abrir = callback; return { remove() {} }; },
+    async getLaunchUrl() { return { url: 'com.fastleituras.app://convite?token=' + token }; },
+  }, (convite, origem) => recebidos.push([convite, origem]), () => {});
+  await Promise.resolve();
+  await Promise.resolve();
+  abrir({ url: 'com.fastleituras.app://convite?token=' + token });
+  assert.deepEqual(recebidos, [[token, 'abertura'], [token, 'link']]);
+  cancelar();
+});
+
+test('convite fechado não reabre pelo link de abertura e a lista fica limitada', () => {
+  const storage = storageFalso();
+  assert.equal(conviteJaEncerrado(token, storage), false);
+  marcarConviteEncerrado(token, storage);
+  assert.equal(conviteJaEncerrado(token, storage), true);
+  marcarConviteEncerrado('invalido', storage);
+  for (let i = 0; i < 25; i += 1) marcarConviteEncerrado(i.toString(16).padStart(64, '0'), storage);
+  assert.equal(conviteJaEncerrado(token, storage), false);
+  storage.setItem('fast_leituras_convites_encerrados', '{quebrado');
+  assert.equal(conviteJaEncerrado(token, storage), false);
+});
+
+test('APK do convite vem da variável nova ou da antiga e precisa ser HTTPS', () => {
+  assert.equal(urlApkConvite({ VITE_FAST_LEITURAS_APK_URL: 'https://app.example/a.apk' }), 'https://app.example/a.apk');
+  assert.equal(urlApkConvite({ VITE_FAST_LEITURAS_ANDROID_URL: 'https://app.example/b.apk' }), 'https://app.example/b.apk');
+  assert.equal(urlApkConvite({ VITE_FAST_LEITURAS_APK_URL: 'http://app.example/a.apk' }), null);
+  assert.equal(urlApkConvite(undefined), null);
+});
+
+test('mensagem do WhatsApp só promete o APK na página quando ele está configurado', () => {
+  const link = linkConvite(token);
+  const comApk = mensagemConviteWhatsApp(link, true);
+  const semApk = mensagemConviteWhatsApp(link, false);
+  assert.ok(comApk.endsWith(link) && semApk.endsWith(link));
+  assert.ok(comApk.includes('baixe o APK na mesma página'));
+  assert.ok(!semApk.includes('baixe o APK na mesma página'));
+  assert.ok(semApk.includes('te envio o APK'));
 });

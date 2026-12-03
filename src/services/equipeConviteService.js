@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { AppLauncher } from '@capacitor/app-launcher';
 import { Share } from '@capacitor/share';
 import { supabase } from './supabase.js';
+import { mensagemConviteWhatsApp, urlApkConvite } from './conviteEquipe.js';
 
 export async function chamarEquipe(operacao, argumentos, client = supabase) {
   const { data, error } = await client.rpc(operacao, argumentos);
@@ -13,9 +14,7 @@ export async function chamarEquipe(operacao, argumentos, client = supabase) {
 }
 
 export async function abrirWhatsAppComConvite(link) {
-  const texto = 'Oi! Estou te convidando para fazer parte da equipe Fast Leituras.\n\n'
-    + 'Abra o link e toque em Abrir o Fast Leituras. Se precisar instalar, baixe o APK na mesma página e volte a este link depois da instalação.\n\n'
-    + 'Entre com sua conta Google, confira o e-mail e aceite o convite para ver os condomínios que liberei.\n\n' + link;
+  const texto = mensagemConviteWhatsApp(link, Boolean(urlApkConvite(import.meta.env)));
   const mensagem = encodeURIComponent(texto);
 
   if (!Capacitor.isNativePlatform()) {

@@ -22,7 +22,7 @@ import Toast, { useToast } from './components/Toast/Toast';
 import Perfil from './pages/Perfil/Perfil';
 import Login from './components/Login';
 import AceitarConvite from './components/Equipes/AceitarConvite';
-import { ouvirConvitesAndroid, TOKEN_CONVITE } from './services/conviteEquipe';
+import { conviteJaEncerrado, marcarConviteEncerrado, ouvirConvitesAndroid, TOKEN_CONVITE } from './services/conviteEquipe';
 import OnboardingApresentacao from './components/OnboardingApresentacao/OnboardingApresentacao';
 import LegalConsentGate from './components/LegalConsentGate/LegalConsentGate';
 import NotificationPermissionGate from './components/NotificationPermissionGate/NotificationPermissionGate';
@@ -694,17 +694,24 @@ const App = () => {
     return true;
   }, [session?.user?.id]);
 
+  const receberConvite = useCallback((token) => {
+    if (!TOKEN_CONVITE.test(token || '')) return;
+    localStorage.setItem(CHAVE_CONVITE_PENDENTE, token);
+    setConvite(token);
+  }, []);
+
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    return ouvirConvitesAndroid(CapacitorApp, token => {
-      localStorage.setItem(CHAVE_CONVITE_PENDENTE, token);
-      setConvite(token);
+    return ouvirConvitesAndroid(CapacitorApp, (token, origem) => {
+      // O Android repete o link de abertura quando restaura o app; não reabre um convite já fechado.
+      if (origem === 'abertura' && conviteJaEncerrado(token)) return;
+      receberConvite(token);
     }, url => {
       if (url?.startsWith('com.fastleituras.app://')) {
         setRetornoConfirmacao(Date.now());
       }
     });
-  }, []);
+  }, [receberConvite]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -785,7 +792,12 @@ const App = () => {
   if (!session) {
     return (
       <OnboardingApresentacao>
-        <Login onLoginSuccess={handleLoginSuccess} retornoConfirmacao={retornoConfirmacao} conviteEquipe={Boolean(convite)} />
+        <Login
+          onLoginSuccess={handleLoginSuccess}
+          retornoConfirmacao={retornoConfirmacao}
+          conviteEquipe={Boolean(convite)}
+          onConviteInformado={receberConvite}
+        />
       </OnboardingApresentacao>
     );
   }
@@ -850,6 +862,7 @@ const App = () => {
         onClose={(aceito) => {
           if (localStorage.getItem(CHAVE_CONVITE_PENDENTE) !== convite) return;
           if (aceito) setAbrirLeituras(true);
+          marcarConviteEncerrado(convite);
           localStorage.removeItem(CHAVE_CONVITE_PENDENTE);
           setConvite(null);
         }}
