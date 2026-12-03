@@ -537,3 +537,10 @@
   font: inherit;
   font-weight: 600;
 }
+
+.ucondo-enviado-por {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+}

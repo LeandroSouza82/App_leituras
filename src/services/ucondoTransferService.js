@@ -125,8 +125,12 @@ export const processarEnviosUcondo = async userId => {
 // (registrados na conta gestora) dos condomínios compartilhados com ele.
 export const consultarEnviosUcondo = async userId => {
   const { client, assertActive } = await contexto(userId);
-  const pedidos = await client.from('transferencias_ucondo').select('id,user_id,condominio_id,condominio_nome,periodo,servicos,total_leituras,status,solicitacao_id,trabalhos_ids,mensagem,created_at')
-    .order('created_at', { ascending: false }).limit(40);
+  const [pedidos, pessoas] = await Promise.all([
+    client.from('transferencias_ucondo').select('id,user_id,solicitado_por,condominio_id,condominio_nome,periodo,servicos,total_leituras,status,solicitacao_id,trabalhos_ids,mensagem,created_at')
+      .order('created_at', { ascending: false }).limit(40),
+    // Nomes para "Enviado por ...". Sem a RPC, a pílula segue sem o nome.
+    Promise.resolve().then(() => client.rpc('equipe_pessoas')).catch(() => ({ data: [] })),
+  ]);
   if (pedidos.error) throw pedidos.error;
   const ids = [...new Set(pedidos.data.flatMap(p => p.trabalhos_ids || []))];
   const lotes = [...new Set(pedidos.data.map(p => p.solicitacao_id).filter(Boolean))];
@@ -142,5 +146,6 @@ export const consultarEnviosUcondo = async userId => {
   if (trabalhos.error || solicitacoes.error || confirmacoes.error) throw trabalhos.error || solicitacoes.error || confirmacoes.error;
   return { pedidos: pedidos.data, trabalhos: trabalhos.data, lotes: solicitacoes.data,
     continuaveis: Array.isArray(continuaveis.data) ? continuaveis.data : [],
-    confirmacoes: Array.isArray(confirmacoes.data) ? confirmacoes.data : [] };
+    confirmacoes: Array.isArray(confirmacoes.data) ? confirmacoes.data : [],
+    pessoas: !pessoas?.error && Array.isArray(pessoas?.data) ? pessoas.data : [] };
 };
