@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { getCurrentMonthKey } from '../utils/mesLeituras';
+import { mapaDePessoas, nomeDeQuemConcluiu } from '../utils/autoriaEquipe';
 
 // Extrai o primeiro número de um texto de dia (ex: "7 a 10" → 7, "Variado" → null)
 const extrairNumeroDia = (diaTexto) => {
@@ -43,7 +44,7 @@ const toDatabaseCondominio = (data, userId) => ({
   telefone_sindico: data.contatoSindico?.trim() || null,
 });
 
-const toApplicationCondominio = (row, mesReferencia = getCurrentMonthKey(), compartilhado = false) => {
+const toApplicationCondominio = (row, mesReferencia = getCurrentMonthKey(), compartilhado = false, autoria = null) => {
   const leituraDoMes = (row.leituras || []).find((leitura) => leitura.mes_referencia === mesReferencia);
 
   return {
@@ -63,6 +64,7 @@ const toApplicationCondominio = (row, mesReferencia = getCurrentMonthKey(), comp
     latitude: row.latitude == null ? null : Number(row.latitude),
     longitude: row.longitude == null ? null : Number(row.longitude),
     completo: Boolean(leituraDoMes?.concluido),
+    concluidoPorNome: autoria ? nomeDeQuemConcluiu(leituraDoMes, autoria.userId, autoria.nomes) : null,
     mesReferencia,
   };
 };
@@ -75,10 +77,13 @@ export const buscarCondominios = async (mesReferencia = getCurrentMonthKey()) =>
   try {
     const client = requireSupabase();
     const userId = await getAuthenticatedUserId();
-    const [proprios, resultadoEquipe] = await Promise.all([
+    const [proprios, resultadoEquipe, pessoas] = await Promise.all([
       client.from('condominios').select('*, leituras(*)').eq('user_id', userId),
       client.rpc('equipe_listar_condominios_compartilhados', { p_mes: mesReferencia }),
+      // Nomes para "Concluído por ...". Sem a RPC (servidor antigo) os cards seguem sem o nome.
+      Promise.resolve().then(() => client.rpc('equipe_pessoas')).catch(() => ({ data: [] })),
     ]);
+    const autoria = { userId, nomes: mapaDePessoas(pessoas?.error ? [] : pessoas?.data) };
 
     if (proprios.error) {
       throwDatabaseError('Não foi possível buscar os condomínios', proprios.error);
@@ -93,8 +98,8 @@ export const buscarCondominios = async (mesReferencia = getCurrentMonthKey()) =>
     if (equipe.error) throwDatabaseError('Não foi possível buscar os condomínios da equipe', equipe.error);
 
     const condominios = [
-      ...(proprios.data || []).map(row => toApplicationCondominio(row, mesReferencia)),
-      ...(equipe.data || []).map(row => toApplicationCondominio(row, mesReferencia, true)),
+      ...(proprios.data || []).map(row => toApplicationCondominio(row, mesReferencia, false, autoria)),
+      ...(equipe.data || []).map(row => toApplicationCondominio(row, mesReferencia, true, autoria)),
     ];
 
     // Ordena por dia_leitura em JavaScript (seguro para strings e valores "Variado")

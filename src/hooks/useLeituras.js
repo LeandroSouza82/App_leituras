@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { armazenamentoOffline } from '../services/armazenamentoOffline.js';
 import {
   alternarStatusLeitura,
@@ -15,6 +17,11 @@ import { cicloMensalService } from '../services/cicloMensalService';
 import { calcularTotalFaturado } from '../utils/faturamento';
 import { aplicarServicosImportadosPendentes } from '../services/servicosImportadosQueue';
 import { protegerValoresNoCache } from '../utils/valorCondominio';
+import { mesclarStatusRemoto } from '../utils/autoriaEquipe';
+
+// Atualização leve do status (verde) e de quem concluiu, sem recarregar a lista.
+const INTERVALO_MINIMO_STATUS_MS = 30 * 1000;
+const INTERVALO_PERIODICO_STATUS_MS = 2 * 60 * 1000;
 
 // Extrai o primeiro número de um texto de dia (ex: "7 a 10" → 7, "Variado" → null)
 const extrairNumeroDia = (diaTexto) => {
@@ -23,15 +30,19 @@ const extrairNumeroDia = (diaTexto) => {
   return numeroString ? Number.parseInt(numeroString, 10) : null;
 };
 
-const aplicarMesAtual = (dados, mesReferencia) => {
-  let pendencias = [];
+const pendenciasDaConta = () => {
   try {
     const fila = lerFilaPersistida('pendencias_offline');
     const owner = contaOfflineAtiva();
-    pendencias = owner ? fila.filter(item => donoDoItem(item) === owner) : [];
+    return owner ? fila.filter(item => donoDoItem(item) === owner) : [];
   } catch (error) {
     console.warn('Erro ao ler marcações offline', error);
+    return [];
   }
+};
+
+const aplicarMesAtual = (dados, mesReferencia) => {
+  const pendencias = pendenciasDaConta();
   return leiturasParaMes(aplicarServicosImportadosPendentes(dados, contaOfflineAtiva()), mesReferencia, pendencias);
 };
 
@@ -43,6 +54,8 @@ export const useLeituras = (onFeedback = () => {}) => {
   const [dadosLeituras, setLeituras] = useState([]);
   const [cacheCarregado, setCacheCarregado] = useState(false);
   const ocultadosNestaSessao = useRef(new Set());
+  const marcacoesEmAndamento = useRef(0);
+  const ultimaAtualizacaoStatus = useRef(0);
   const leituras = useMemo(
     () => leiturasParaMes(dadosLeituras, mesReferencia),
     [dadosLeituras, mesReferencia]
@@ -144,6 +157,7 @@ export const useLeituras = (onFeedback = () => {}) => {
         compartilhado: item.compartilhado,
         valor: item.valor,
         completo: item.completo,
+        concluidoPorNome: item.concluidoPorNome || null,
         mesReferencia: item.mesReferencia,
       }));
       armazenamentoOffline.setItem('condominios_cache', JSON.stringify(atualizados));
@@ -182,10 +196,11 @@ export const useLeituras = (onFeedback = () => {}) => {
     setLeituras((previous) =>
       previous.map((item) =>
         item.id === id && getCurrentMonthKey() === mesDoToque
-          ? { ...item, completo: novoCompleto, mesReferencia: mesDoToque } : item
+          ? { ...item, completo: novoCompleto, concluidoPorNome: null, mesReferencia: mesDoToque } : item
       )
     );
 
+    marcacoesEmAndamento.current += 1;
     try {
       await alternarStatusLeitura(id, mesDoToque, leituraAnterior.completo);
     } catch (error) {
@@ -217,6 +232,9 @@ export const useLeituras = (onFeedback = () => {}) => {
         previous.map((item) => (item.id === id && getCurrentMonthKey() === mesDoToque ? leituraAnterior : item))
       );
       onFeedback(error.message, 'error');
+    } finally {
+      marcacoesEmAndamento.current -= 1;
+      ultimaAtualizacaoStatus.current = Date.now();
     }
   };
 
@@ -332,6 +350,42 @@ export const useLeituras = (onFeedback = () => {}) => {
       year: 'numeric',
     });
   }, [mesReferencia]);
+
+  // Mantém o verde e o "Concluído por ..." atualizados quando outra pessoa da equipe marca um card:
+  // ao voltar para o app e a cada 2 minutos com a tela aberta. Só mexe no status dos cards que já
+  // estão na tela (sem a tela de "Preparando"), e espera terminar qualquer marcação feita aqui.
+  useEffect(() => {
+    if (!cacheCarregado || typeof document === 'undefined' || typeof window === 'undefined') return undefined;
+    let ativo = true;
+    const atualizar = async () => {
+      if (!ativo || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      if (marcacoesEmAndamento.current > 0) return;
+      if (Date.now() - ultimaAtualizacaoStatus.current < INTERVALO_MINIMO_STATUS_MS) return;
+      ultimaAtualizacaoStatus.current = Date.now();
+      const conta = contaOfflineAtiva();
+      try {
+        const remotos = await buscarCondominios(mesReferencia);
+        if (!ativo || marcacoesEmAndamento.current > 0 || conta !== contaOfflineAtiva()) return;
+        setLeituras(previous => mesclarStatusRemoto(previous, remotos, mesReferencia, pendenciasDaConta()));
+      } catch {
+        // Sem rede ou servidor indisponível: tenta de novo na próxima vez.
+      }
+    };
+    const aoMostrar = () => { if (document.visibilityState === 'visible') void atualizar(); };
+    document.addEventListener('visibilitychange', aoMostrar);
+    window.addEventListener('online', aoMostrar);
+    const listener = Capacitor.isNativePlatform()
+      ? CapacitorApp.addListener('appStateChange', ({ isActive }) => { if (isActive) void atualizar(); }).catch(() => null)
+      : null;
+    const timer = window.setInterval(() => { void atualizar(); }, INTERVALO_PERIODICO_STATUS_MS);
+    return () => {
+      ativo = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', aoMostrar);
+      window.removeEventListener('online', aoMostrar);
+      void listener?.then(handle => handle?.remove?.());
+    };
+  }, [cacheCarregado, mesReferencia]);
 
   const recarregarCondominios = () => {
     setReloadKey((previous) => previous + 1);

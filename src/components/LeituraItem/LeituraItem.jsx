@@ -197,6 +197,10 @@ const LeituraItem = ({ leitura, onToggle, onDelete, onEdit, isFocused, focoTipo 
           </span>
         </div>
 
+        {leitura.completo && leitura.concluidoPorNome && (
+          <p className="item-concluido-por">Concluído por {leitura.concluidoPorNome}</p>
+        )}
+
         {/* ── LINHA 3: Texto secundário (aptos · instrução) ── */}
         {textoSecundario ? (
           <p className="item-secundario">{textoSecundario}</p>

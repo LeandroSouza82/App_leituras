@@ -8,6 +8,7 @@ import { ROBOT_DASHBOARD_URL } from '../../config/publicUrls';
 import { Cloud, CloudUpload, Check, CheckCircle2, AlertTriangle, AlertCircle, RotateCcw, X } from 'lucide-react';
 import { lerEnvios, progressoTransferencia, separarHistoricoTransferencias } from '../../services/ucondoTransferModel';
 import { consultarEnviosUcondo, processarEnviosUcondo } from '../../services/ucondoTransferService';
+import { mapaDePessoas, nomeDeQuemEnviou } from '../../utils/autoriaEquipe';
 import { continuarEnvioUcondo, retomarEnvioUcondo } from '../../services/ucondoResumeService';
 import {
   getDefaultPosition,
@@ -151,6 +152,7 @@ export default function TransferenciasUcondo({ userId }) {
   // Processamento dos dados de transferência
   const remotosIds = new Set(remotos.pedidos.map(p => p.id));
   const continuaveis = new Set(remotos.continuaveis);
+  const nomesEquipe = mapaDePessoas(remotos.pessoas);
   const cards = remotos.pedidos.map(p => ({
     id: p.id,
     nome: p.condominio_nome,
@@ -161,6 +163,7 @@ export default function TransferenciasUcondo({ userId }) {
       Date.now(), remotos.confirmacoes?.filter(c => c.transferencia_id === p.id)),
     podeContinuar: continuaveis.has(p.id),
     erroPedido: p.mensagem,
+    enviadoPor: nomeDeQuemEnviou(p, userId, nomesEquipe),
     remoto: true,
     solicitacaoId: p.solicitacao_id,
     trabalhosIds: p.trabalhos_ids || [],
@@ -768,6 +771,7 @@ export default function TransferenciasUcondo({ userId }) {
                             <AlertCircle size={18} aria-hidden="true" />
                           ) : null}
                         </div>
+                        {card.enviadoPor && <p className="ucondo-enviado-por">Enviado por {card.enviadoPor}</p>}
                         <p className="ucondo-transferencia-etapa">
                           {card.etapa} <strong>{card.remoto ? 'Total ' : ''}{card.percentual}%</strong>
                         </p>
