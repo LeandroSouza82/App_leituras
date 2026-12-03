@@ -1222,7 +1222,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       }
       armazenamentoOffline.setItem('leituras_db_ids', JSON.stringify(ids));
       registrarEnvioUcondo({ userId: owner, condominioId: leitura.id, nome: leitura.nome, periodo,
-        servicos: servicosAtivos.map(s => s.toUpperCase()), itens });
+        servicos: servicosAtivos.map(s => s.toUpperCase()), itens, compartilhado: leitura.compartilhado === true });
       setAvisoEnvioUcondo({ condominioId: leitura.id, mensagem: 'Envio solicitado. Acompanhe em “Envios para o uCondo” na tela principal. Você pode continuar o próximo condomínio.' });
     } catch (error) {
       await customAlert(error.message || 'Não foi possível guardar o pedido. Suas leituras e fotos foram preservadas.', 'Enviar para o uCondo');

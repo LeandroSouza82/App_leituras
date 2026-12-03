@@ -87,3 +87,54 @@ test('serviço ENERGIA segue o mesmo fluxo de envio para o robô uCondo sem bloq
   assert.deepEqual(f.calls[0].args.p_servicos,['ENERGIA']);
   assert.deepEqual(f.calls[0].args.p_leituras_ids,['reading-energia']);
 });
+
+test('condomínio da equipe é enviado pela conta gestora com as leituras do convidado', async()=>{
+  const {f,api,item}=await fixture();
+  api.registrarEnvioUcondo({...f.input,compartilhado:true});
+  // Um nome de planilha pendente no aparelho não pode travar o envio da equipe:
+  // o cadastro oficial é da conta gestora.
+  globalThis.localStorage.setItem('nome_ucondo_planilha_A_condo','Hamburgo*');
+  f.online=true;f.records=[{...item,id:item.db_id,foto_url:'https://fixture.test/foto'}];
+  await api.processarEnviosUcondo('A');
+  assert.equal(f.calls.length,1);
+  assert.equal(f.calls[0].name,'equipe_solicitar_transferencia_ucondo');
+  assert.deepEqual(f.calls[0].args.p_leituras_ids,['reading']);
+  assert.equal(globalThis.localStorage.getItem('nome_ucondo_planilha_A_condo'),'Hamburgo*');
+});
+
+test('condomínio próprio continua usando o envio da própria conta', async()=>{
+  const {f,api,item}=await fixture();
+  api.registrarEnvioUcondo({...f.input,compartilhado:false});
+  f.online=true;f.records=[{...item,id:item.db_id,foto_url:'https://fixture.test/foto'}];
+  await api.processarEnviosUcondo('A');
+  assert.deepEqual(f.calls.map(c=>c.name),['solicitar_transferencia_ucondo']);
+});
+
+test('pedido guardado antes da atualização segue pela conta gestora quando o condomínio é da equipe', async()=>{
+  const {f,api,item}=await fixture();
+  const pedido=api.registrarEnvioUcondo(f.input);
+  // Simula o pedido salvo pela versão anterior, sem a marcação.
+  const chave='fastleituras_envios_ucondo_v1_A';
+  const antigo=JSON.parse(globalThis.localStorage.getItem(chave)).map(p=>{const {compartilhado,...resto}=p;return resto;});
+  globalThis.localStorage.setItem(chave,JSON.stringify(antigo));
+  f.client.rpc=async(name,args)=>{f.calls.push({name,args});
+    return name==='solicitar_transferencia_ucondo'
+      ? {error:{code:'42501',message:'Condomínio não disponível nesta conta.'}}
+      : {data:{id:'server-id'}};};
+  f.online=true;f.records=[{...item,id:item.db_id,foto_url:'https://fixture.test/foto'}];
+  await api.processarEnviosUcondo('A');
+  assert.deepEqual(f.calls.map(c=>c.name),['solicitar_transferencia_ucondo','equipe_solicitar_transferencia_ucondo']);
+  const salvo=JSON.parse(globalThis.localStorage.getItem(chave)).find(p=>p.id===pedido.id);
+  assert.equal(salvo.serverId,'server-id');
+  assert.equal(salvo.compartilhado,true);
+  assert.equal(salvo.erro,undefined);
+});
+
+test('recusa do servidor em condomínio próprio não tenta o envio da equipe', async()=>{
+  const {f,api,item}=await fixture();
+  api.registrarEnvioUcondo({...f.input,compartilhado:false});
+  f.client.rpc=async(name,args)=>{f.calls.push({name,args});return {error:{code:'42501',message:'Condomínio não disponível nesta conta.'}};};
+  f.online=true;f.records=[{...item,id:item.db_id,foto_url:'https://fixture.test/foto'}];
+  await api.processarEnviosUcondo('A');
+  assert.deepEqual(f.calls.map(c=>c.name),['solicitar_transferencia_ucondo']);
+});
