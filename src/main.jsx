@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/ErrorBoundary/ErrorBoundary';
+import VerificadorVersao from './components/AtualizacaoApp/VerificadorVersao';
 import './index.css';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
 import { initGoogleAuth } from './services/googleAuthService';
@@ -35,7 +36,9 @@ if (typeof window !== 'undefined') {
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      <VerificadorVersao>
+        <App />
+      </VerificadorVersao>
     </ErrorBoundary>
   </React.StrictMode>,
 );

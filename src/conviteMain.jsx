@@ -3,11 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, Copy, Smartphone } from 'lucide-react';
 import logo from './assets/icon.png';
 import { abrirConviteAndroid, lerTokenConvite, linkConvite, URL_CONVITE, urlApkConvite } from './services/conviteEquipe';
+import { buscarConfigVersaoPublica } from './services/versaoAppService';
 import './convite.css';
 
-// Sem URL configurada no build, a página mantém o APK oficial publicado (comportamento da 1.2.18).
-const apk = urlApkConvite(import.meta.env)
-  ?? 'https://github.com/LeandroSouza82/App_leituras/releases/download/v1.2.20/Fast-Leituras-1.2.20.apk';
+// O link e a versão vêm da tabela app_versao do Supabase (atualizada a cada versão publicada).
+// Se ela não responder, vale a URL do build e, por último, o APK oficial fixo.
+const APK_PADRAO = { nome: '1.2.20', url: 'https://github.com/LeandroSouza82/App_leituras/releases/download/v1.2.20/Fast-Leituras-1.2.20.apk' };
+const apkDoBuild = urlApkConvite(import.meta.env);
+const versaoPadrao = apkDoBuild ? { nome: null, url: apkDoBuild } : APK_PADRAO;
+const consultaVersao = buscarConfigVersaoPublica(import.meta.env);
 const root = createRoot(document.getElementById('root'));
 
 // Tempo para o Android trocar para o app. Se a página continuar visível, o app não abriu.
@@ -49,7 +53,16 @@ function BotaoCopiarLink({ token }) {
 
 function PaginaConvite({ token }) {
   const [naoAbriu, setNaoAbriu] = useState(false);
+  const [versao, setVersao] = useState(versaoPadrao);
   const espera = useRef(null);
+  const apk = versao.url;
+  const nomeVersao = versao.nome ? `versão ${versao.nome}` : 'versão mais nova';
+
+  useEffect(() => {
+    let ativo = true;
+    consultaVersao.then(config => { if (ativo && config) setVersao({ nome: config.nome, url: config.url }); });
+    return () => { ativo = false; };
+  }, []);
 
   useEffect(() => {
     const aoSair = () => {
@@ -94,6 +107,15 @@ function PaginaConvite({ token }) {
           <Smartphone size={19} /> Abrir o Fast Leituras
         </a>
 
+        <div className="convite-aviso convite-atualizar">
+          <strong>Atualize antes de abrir.</strong>
+          <p>Se o seu app é de uma versão anterior à {versao.nome || 'mais nova'}, o convite pode não funcionar. Baixe a {nomeVersao} e instale <strong>por cima</strong>, sem desinstalar: suas leituras e fotos não são apagadas. Depois volte aqui e toque em <strong>Abrir o Fast Leituras</strong>.</p>
+          <p>Para ver a sua versão: Configurações do Android → Apps → Fast Leituras.</p>
+          <a className="equipes-secundario convite-botao" href={apk} referrerPolicy="no-referrer">
+            <ArrowDownToLine size={19} /> Baixar a {nomeVersao}
+          </a>
+        </div>
+
         {naoAbriu && (
           <div className="convite-aviso" role="status">
             <strong>O app não abriu?</strong>
@@ -106,7 +128,7 @@ function PaginaConvite({ token }) {
           <li><strong>Copie o link do convite</strong> no botão abaixo. Assim você não perde o convite durante a instalação.</li>
           <li>
             {apk
-              ? <>Baixe e instale o APK.</>
+              ? <>Baixe e instale o APK ({nomeVersao}).</>
               : <>Peça o APK atualizado a quem enviou o convite e instale.</>}
           </li>
           <li>Abra o Fast Leituras. Na tela de login, toque em <strong>Tenho um link de convite</strong> e cole o link. Ou volte a esta página e toque em <strong>Abrir o Fast Leituras</strong>.</li>
@@ -114,7 +136,7 @@ function PaginaConvite({ token }) {
         <BotaoCopiarLink token={token} />
         {apk && (
           <a className="equipes-secundario" href={apk} referrerPolicy="no-referrer">
-            <ArrowDownToLine size={19} /> Baixar o APK atualizado
+            <ArrowDownToLine size={19} /> Baixar o APK ({nomeVersao})
           </a>
         )}
         <p>Se abriu pelo WhatsApp e o botão não respondeu, abra este link no Chrome do Android.</p>
