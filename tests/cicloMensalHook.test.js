@@ -6,13 +6,13 @@ import { criarCicloMensalStorage } from '../src/services/cicloMensalStorage.js';
 // O hook real observa o mês e processa todos os condomínios; somente as
 // fronteiras de React, rede e disco são simuladas. Não acessa contas reais.
 const bundled = await build({
-  stdin: { contents: "export { useLeituras } from './src/hooks/useLeituras.js';", resolveDir: process.cwd() },
+  stdin: { contents: "export { useLeituras } from './src/hooks/useLeituras.js'; export { ativarArmazenamentoOffline } from './src/services/armazenamentoOffline.js';", resolveDir: process.cwd() },
   bundle: true, write: false, platform: 'node', format: 'esm',
   plugins: [{ name: 'hook-boundaries', setup(plugin) {
     plugin.onResolve({ filter: /^react$|useDataLeituras$|condominioService$|notificationService$|offlineQueueStorage$|cicloMensalService$/ }, args => ({ path: args.path, namespace: 'hook-test' }));
     plugin.onLoad({ filter: /.*/, namespace: 'hook-test' }, ({ path }) => {
       const prefix = 'const f=globalThis.__cicloHook; ';
-      if (path === 'react') return { contents: prefix + 'export const useState=f.useState; export const useMemo=cb=>cb(); export const useEffect=f.useEffect;' };
+      if (path === 'react') return { contents: prefix + 'export const useState=f.useState; export const useRef=value=>f.useState(()=>({current:value}))[0]; export const useMemo=cb=>cb(); export const useEffect=f.useEffect;' };
       if (path.endsWith('useDataLeituras')) return { contents: prefix + 'export const useDataLeituras=()=>f.date;' };
       if (path.endsWith('cicloMensalService')) return { contents: prefix + 'export const cicloMensalService=f.service;' };
       if (path.endsWith('condominioService')) return { contents: 'export const buscarCondominios=async()=>{throw new Error("offline")}; export const alternarStatusLeitura=()=>{}; export const atualizarCondominio=()=>{}; export const deletarCondominio=()=>{}; export const salvarCondominio=()=>{};' };
@@ -29,6 +29,7 @@ test('hook processa todos os condomínios offline ao virar o mês, antes de libe
     getItem: key => dados.get(key) ?? null, setItem: (key, value) => dados.set(key, String(value)), removeItem: key => dados.delete(key),
   };
   globalThis.localStorage = storage;
+  storage.setItem('fastleituras_offline_owner_v1', 'conta-A');
   const condominios = [1, 2, 3].map(id => ({ id: String(id), nome: `Condomínio ${id}`, completo: true, mesReferencia: '2026-10' }));
   storage.setItem('condominios_cache', JSON.stringify(condominios));
   const arquivados = [];
@@ -52,7 +53,8 @@ test('hook processa todos os condomínios offline ao virar o mês, antes de libe
     }
   };
   globalThis.__cicloHook = f;
-  const { useLeituras } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+  const { useLeituras, ativarArmazenamentoOffline } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`);
+  ativarArmazenamentoOffline('conta-A', storage);
   const feedback = [];
   const onFeedback = (...args) => feedback.push(args);
   const render = () => { f.index = 0; const result = useLeituras(onFeedback); for (const effect of f.pending.splice(0)) effect(); return result; };

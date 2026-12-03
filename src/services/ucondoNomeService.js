@@ -1,3 +1,4 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { supabase, criarClienteParaToken } from './supabase';
 import { exigirContaOffline, capturarContextoSync } from './offlineQueueStorage';
 
@@ -6,9 +7,9 @@ export async function sincronizarNomePlanilhaUcondo(id, nomeOficial = null, clie
   const owner = exigirContaOffline();
   const key = chave(id);
   if (typeof nomeOficial === 'string' && nomeOficial.trim()) {
-    localStorage.setItem(key, nomeOficial.trim());
+    armazenamentoOffline.setItem(key, nomeOficial.trim());
   }
-  const nome = localStorage.getItem(key);
+  const nome = armazenamentoOffline.getItem(key);
   if (!nome) return;
   const contexto = client ? { client, assertActive: () => exigirContaOffline(owner) }
     : await capturarContextoSync(supabase.auth, criarClienteParaToken);
@@ -18,5 +19,5 @@ export async function sincronizarNomePlanilhaUcondo(id, nomeOficial = null, clie
   contexto.assertActive();
   if (error) throw error;
   if (data?.length !== 1) throw new Error('O nome da planilha aguarda a sincronização do cadastro.');
-  localStorage.removeItem(key);
+  armazenamentoOffline.removeItem(key);
 }

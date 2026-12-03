@@ -1,5 +1,19 @@
 # Integridade das filas offline — candidata 1.0.4
 
+## Troca de conta a partir da versão 1.2.17
+
+O login ativa o armazenamento offline da conta selecionada. O índice de fotos,
+os condomínios em cache e as filas são separados. Os arquivos novos das demais
+contas ficam em pastas privadas distintas, inclusive no Cache. Os arquivos e
+registros legados continuam acessíveis à conta já registrada como dona. Dados
+antigos sem dono conhecido ficam preservados fora dos perfis.
+
+Ao entrar em uma conta diferente, o app reabre a página com a nova sessão e
+preserva o link de convite pendente. O logout invalida o contexto de
+sincronização anterior, inclusive quando a mesma conta entra novamente.
+
+## Registro da candidata 1.0.4
+
 Base: main `8b0577883dd5e7ec5b025375d418eae4e8ec06e0`, versão 1.0.3 aprovada
 no aparelho em 05/10/2026. Esta alteração prepara 1.0.4 / versionCode 5, sem
 alterar applicationId, assinatura, câmera/OCR ou validação numérica.

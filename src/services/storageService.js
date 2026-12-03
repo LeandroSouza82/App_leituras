@@ -1,4 +1,4 @@
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from './arquivosOffline.js';
 
 /**
  * storageService - Unificação da camada de persistência para evitar erros de diretório.

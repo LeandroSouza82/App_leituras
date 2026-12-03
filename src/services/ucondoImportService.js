@@ -1,3 +1,4 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { encontrarCondominioDaPlanilha } from './ucondoSpreadsheetMetadata';
 import { sincronizarNomePlanilhaUcondo } from './ucondoNomeService';
 import * as XLSX from 'xlsx';
@@ -260,7 +261,7 @@ export const UCondoImportService = {
     // unidades fora de ordem. A lista salva e a usada em tela serao sempre canonicas.
     const pares = ordenarParesNatural(paresRaw);
     if (manterUnidades) {
-      const atuais = JSON.parse(localStorage.getItem(`unidades_${condominioId}`) || '[]');
+      const atuais = JSON.parse(armazenamentoOffline.getItem(`unidades_${condominioId}`) || '[]');
       const nomesAtuais = new Map([...unidadesAtuais, ...atuais].map(unidade => [normalizarNome(unidade), unidade]));
       for (const par of pares) {
         const nome = normalizarNome(par.unidade);
@@ -286,7 +287,7 @@ export const UCondoImportService = {
     exigirContaOffline(owner);
     // 1. LocalStorage — lista de unidades
     const storageKey = `unidades_${condominioId}`;
-    localStorage.setItem(storageKey, JSON.stringify(nomesUnidades));
+    armazenamentoOffline.setItem(storageKey, JSON.stringify(nomesUnidades));
 
     // 2. Filesystem — persistência permanente
     const fileName = `unidades_${condominioId}.json`;
@@ -298,7 +299,7 @@ export const UCondoImportService = {
       const chaveLeituras = `leituras_anteriores_${condominioId}`;
       let gaveta = [];
       try {
-        const raw = localStorage.getItem(chaveLeituras);
+        const raw = armazenamentoOffline.getItem(chaveLeituras);
         if (raw) gaveta = JSON.parse(raw) || [];
         if (!Array.isArray(gaveta)) gaveta = [];
         gaveta = deduplicarGavetaAnteriores(gaveta);
@@ -324,7 +325,7 @@ export const UCondoImportService = {
           gaveta.push(entrada);
         }
       }
-      localStorage.setItem(chaveLeituras, JSON.stringify(gaveta));
+      armazenamentoOffline.setItem(chaveLeituras, JSON.stringify(gaveta));
 
       // 4. Gaveta por serviço consumida por telas específicas
       const chaveServico = `leituras_anteriores_${condominioId}_${servicoValido}`;
@@ -332,7 +333,7 @@ export const UCondoImportService = {
         .filter(p => p.leituraAnterior !== null)
         .map(p => ({ unidade: p.unidade, leitura_anterior: p.leituraAnterior }));
 
-      localStorage.setItem(chaveServico, JSON.stringify(leiturasParaFila));
+      armazenamentoOffline.setItem(chaveServico, JSON.stringify(leiturasParaFila));
       // Enfileira para sincronização com Supabase (tabela unidades_leituras) via offline queue
       enfileirarLeiturasAnteriores(String(condominioId), leiturasParaFila, servicoValido, { userId: owner, mesReferencia });
     }
@@ -416,7 +417,7 @@ export const UCondoImportService = {
           let listaLocal = Array.isArray(condominiosExistentes) && condominiosExistentes.length > 0 ? condominiosExistentes : [];
           if (listaLocal.length === 0) {
             try {
-              const cacheData = localStorage.getItem('condominios_cache');
+              const cacheData = armazenamentoOffline.getItem('condominios_cache');
               if (cacheData) listaLocal = JSON.parse(cacheData) || [];
             } catch (e) {}
           }

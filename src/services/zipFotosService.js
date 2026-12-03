@@ -8,7 +8,7 @@
  * nenhum outro modulo precisa lidar com paths nativos.
  */
 
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from './arquivosOffline.js';
 import { CapacitorZip } from '@capgo/capacitor-zip';
 
 const ZIP_OUT_DIR = 'zip_exports';

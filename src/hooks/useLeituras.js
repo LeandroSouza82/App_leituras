@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { armazenamentoOffline } from '../services/armazenamentoOffline.js';
 import {
   alternarStatusLeitura,
   atualizarCondominio,
@@ -13,6 +14,7 @@ import { getCurrentMonthKey, leiturasParaMes } from '../utils/mesLeituras';
 import { cicloMensalService } from '../services/cicloMensalService';
 import { calcularTotalFaturado } from '../utils/faturamento';
 import { aplicarServicosImportadosPendentes } from '../services/servicosImportadosQueue';
+import { protegerValoresNoCache } from '../utils/valorCondominio';
 
 // Extrai o primeiro número de um texto de dia (ex: "7 a 10" → 7, "Variado" → null)
 const extrairNumeroDia = (diaTexto) => {
@@ -40,6 +42,7 @@ export const useLeituras = (onFeedback = () => {}) => {
   const ultimoDiaDoMes = new Date(dataAtual.getFullYear(), dataAtual.getMonth() + 1, 0).getDate();
   const [dadosLeituras, setLeituras] = useState([]);
   const [cacheCarregado, setCacheCarregado] = useState(false);
+  const ocultadosNestaSessao = useRef(new Set());
   const leituras = useMemo(
     () => leiturasParaMes(dadosLeituras, mesReferencia),
     [dadosLeituras, mesReferencia]
@@ -60,6 +63,10 @@ export const useLeituras = (onFeedback = () => {}) => {
 
   useEffect(() => {
     let isMounted = true;
+    const conta = contaOfflineAtiva();
+    const filtrarVisiveis = itens => itens.filter(item =>
+      !item.compartilhado || !ocultadosNestaSessao.current.has(`${conta}:${item.id}`)
+    );
     setPreparandoCiclos(true);
     const prepararCiclos = async dados => {
       const preparados = [];
@@ -80,10 +87,10 @@ export const useLeituras = (onFeedback = () => {}) => {
       let preparados = [];
       // Finaliza primeiro os ciclos locais, inclusive sem rede, antes de abrir cards.
       try {
-        const cachedData = localStorage.getItem('condominios_cache');
+        const cachedData = armazenamentoOffline.getItem('condominios_cache');
         if (cachedData && isMounted) {
-          preparados = await prepararCiclos(JSON.parse(cachedData));
-          if (isMounted) setLeituras(aplicarMesAtual(preparados, mesReferencia));
+          preparados = await prepararCiclos(protegerValoresNoCache(JSON.parse(cachedData), contaOfflineAtiva()));
+          if (isMounted) setLeituras(aplicarMesAtual(filtrarVisiveis(preparados), mesReferencia));
         }
       } catch (e) {
         console.warn("Erro ao ler cache local de condominios", e);
@@ -102,17 +109,17 @@ export const useLeituras = (onFeedback = () => {}) => {
             const novos = await prepararCiclos(dados.filter(item => !conhecidos.has(String(item.id))));
             if (!isMounted) return;
             const ciclos = new Map(novos.map(item => [String(item.id), item]));
-            const atuais = aplicarMesAtual(dados.map(item => ({ ...item,
+            const atuais = aplicarMesAtual(filtrarVisiveis(dados).map(item => ({ ...item,
               cicloPendente: (conhecidos.get(String(item.id)) || ciclos.get(String(item.id)))?.cicloPendente || null,
             })), mesReferencia);
             setLeituras(atuais);
-            localStorage.setItem('condominios_cache', JSON.stringify(atuais));
+            armazenamentoOffline.setItem('condominios_cache', JSON.stringify(atuais));
           }
         })
         .catch((error) => {
           // Se houver erro de rede, mas já temos cache, silencie o erro para não travar a UI
           if (isMounted) {
-            const hasCache = !!localStorage.getItem('condominios_cache');
+            const hasCache = !!armazenamentoOffline.getItem('condominios_cache');
             if (!hasCache) {
                onFeedback(error.message, 'error');
             }
@@ -129,15 +136,17 @@ export const useLeituras = (onFeedback = () => {}) => {
   useEffect(() => {
     if (!cacheCarregado) return;
     try {
-      const cache = JSON.parse(localStorage.getItem('condominios_cache') || '[]');
+      const cache = JSON.parse(armazenamentoOffline.getItem('condominios_cache') || '[]');
       const porId = new Map(cache.map((item) => [String(item.id), item]));
       // Persiste apenas a marcação mensal, preservando edições locais de outros campos.
       const atualizados = leituras.map((item) => ({
         ...(porId.get(String(item.id)) || item),
+        compartilhado: item.compartilhado,
+        valor: item.valor,
         completo: item.completo,
         mesReferencia: item.mesReferencia,
       }));
-      localStorage.setItem('condominios_cache', JSON.stringify(atualizados));
+      armazenamentoOffline.setItem('condominios_cache', JSON.stringify(atualizados));
     } catch (error) {
       console.warn('Erro ao salvar cache local de condomínios', error);
     }
@@ -212,8 +221,22 @@ export const useLeituras = (onFeedback = () => {}) => {
   };
 
   const deletarLeitura = async (id) => {
-    await NotificationService.cancelForLeitura(id);
     const leituraAnterior = leituras.find((item) => item.id === id);
+    if (leituraAnterior?.compartilhado) {
+      const conta = contaOfflineAtiva();
+      try {
+        await deletarCondominio(id, { compartilhado: true });
+        ocultadosNestaSessao.current.add(`${conta}:${id}`);
+        if (conta === contaOfflineAtiva()) {
+          setLeituras((previous) => previous.filter((item) => item.id !== id));
+          await NotificationService.cancelForLeitura(id);
+        }
+      } catch (error) {
+        onFeedback(error.message, 'error');
+      }
+      return;
+    }
+    await NotificationService.cancelForLeitura(id);
     setLeituras((previous) => previous.filter((item) => item.id !== id));
 
     try {
@@ -227,21 +250,23 @@ export const useLeituras = (onFeedback = () => {}) => {
   };
 
   const editarLeitura = async (idTarget, novosDados) => {
-    await NotificationService.cancelForLeitura(idTarget);
+    const compartilhado = leituras.find(item => item.id === idTarget)?.compartilhado === true;
+    if (!compartilhado) await NotificationService.cancelForLeitura(idTarget);
     try {
       // 1. Sincronização direta com o Supabase (garantia de salvamento)
-      const leituraAtualizada = await atualizarCondominio(idTarget, novosDados);
+      const leituraAtualizada = await atualizarCondominio(idTarget, novosDados, { compartilhado });
+      const alteracoes = compartilhado ? leituraAtualizada : { ...leituraAtualizada, ...novosDados };
 
       // 2. Atualização da Interface Pós-Sucesso (Forçando a entrada dos novosDados incluindo os nulls)
       setLeituras((previous) =>
-        previous.map((item) => (String(item.id) === String(idTarget) ? { ...item, ...leituraAtualizada, ...novosDados } : item))
+        previous.map((item) => (String(item.id) === String(idTarget) ? { ...item, ...alteracoes } : item))
       );
 
       // 3. Atualização no Cache Local para refletir a nova verdade
       try {
-        const cache = JSON.parse(localStorage.getItem('condominios_cache') || '[]');
-        const novoCache = cache.map(c => String(c.id) === String(idTarget) ? { ...c, ...leituraAtualizada, ...novosDados } : c);
-        localStorage.setItem('condominios_cache', JSON.stringify(novoCache));
+        const cache = JSON.parse(armazenamentoOffline.getItem('condominios_cache') || '[]');
+        const novoCache = cache.map(c => String(c.id) === String(idTarget) ? { ...c, ...alteracoes } : c);
+        armazenamentoOffline.setItem('condominios_cache', JSON.stringify(novoCache));
       } catch (e) {
         console.warn('Erro ao atualizar cache local após edição', e);
       }

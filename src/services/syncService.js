@@ -1,5 +1,6 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { Network } from '@capacitor/network';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from './arquivosOffline.js';
 import { supabase, criarClienteParaToken } from './supabase';
 import {
   lerFilaPersistida, gravarFilaPersistida, enfileirarLeituraPersistida,
@@ -7,6 +8,7 @@ import {
   capturarContextoSync, exigirContaOffline,
 } from './offlineQueueStorage';
 import { temConexaoInternetUtil } from './networkQualityService';
+import { servidorSuportaEquipe } from './equipeCapacidade.js';
 import {
   sincronizarLeiturasAnterioresOffline,
   sincronizarCondominiosOffline,
@@ -24,6 +26,7 @@ import {
 
 const FILA_SYNC_KEY = 'fila_sync_auto';
 let isSyncRunning = false;
+const CONDOMINIO_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let networkListenerInitialized = false;
 
 // ─── Helpers de Fila no localStorage ────────────────────────────────────────
@@ -340,7 +343,7 @@ export async function sincronizarFilaEmBackground() {
   let idsFilaNoInicio = null;
 
   try {
-    localStorage.setItem('sync_debug', JSON.stringify({
+    armazenamentoOffline.setItem('sync_debug', JSON.stringify({
       iniciou: true,
       etapa: 'INICIO',
       quantidadeFila: readFilaSync().length,
@@ -366,6 +369,8 @@ export async function sincronizarFilaEmBackground() {
     const contexto = await capturarContextoSync(supabase.auth, criarClienteParaToken);
     if (!contexto) return;
     const { client, userId: currentUserId } = contexto;
+    const usaVinculo = fila.some(item => donoDoItem(item) === currentUserId && CONDOMINIO_UUID.test(item.condominio_id))
+      && await servidorSuportaEquipe(client);
 
     for (const item of [...fila]) {
       etapaSync = 'PROCESSAR_ITEM';
@@ -379,6 +384,11 @@ export async function sincronizarFilaEmBackground() {
         if (!item.db_id) throw new Error('Identificador da leitura ausente. Requer conferência antes de enviar.');
 
         const leituristaEnvio = donoDoItem(item);
+        const condominioId = String(item.condominio_id || '').toLowerCase();
+        const condominioVinculado = usaVinculo && CONDOMINIO_UUID.test(condominioId);
+        const pastaRemota = condominioVinculado
+          ? 'equipe/' + condominioId + '/' + leituristaEnvio + '/'
+          : 'leituras/';
         let publicPhotoUrl = null;
 
         // 1. Upload da Foto para o Supabase Storage
@@ -410,7 +420,7 @@ export async function sincronizarFilaEmBackground() {
             const nomeStorage = sanitizarNomeStorage(item.fileName);
             
             let remotePath = item.remotePath;
-            if (!remotePath) {
+            if (!remotePath?.startsWith(pastaRemota)) {
               // Caminho determinístico: novas tentativas sobrescrevem o mesmo objeto
               // em vez de criar cópias com Date.now().
               const identificadorRemoto = sanitizarNomeStorage(
@@ -420,7 +430,7 @@ export async function sincronizarFilaEmBackground() {
               // the object an already accepted AWS transfer is reading.
               const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
               const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
-              remotePath = `leituras/${identificadorRemoto}_${hash}_${nomeStorage}`;
+              remotePath = `${pastaRemota}${identificadorRemoto}_${hash}_${nomeStorage}`;
               contexto.assertActive();
               atualizarItemPersistido(FILA_SYNC_KEY, item, { remotePath });
             }
@@ -477,6 +487,7 @@ export async function sincronizarFilaEmBackground() {
         // 2. Inserção / Upsert no Supabase Database
         const payloadEnvio = {
           id: item.db_id,
+          ...(condominioVinculado ? { condominio_id: condominioId } : {}),
           condominio_nome: item.condominio_nome || null,
           unidade_id: item.unidade_id,
           servico: item.servico,
@@ -501,7 +512,7 @@ export async function sincronizarFilaEmBackground() {
 
         if (readFilaSync().length === 0) {
           try {
-            localStorage.removeItem('sync_ultimo_erro');
+            armazenamentoOffline.removeItem('sync_ultimo_erro');
           } catch (cleanupErr) {
             console.warn('Não foi possível limpar o diagnóstico antigo de sincronização:', cleanupErr);
           }
@@ -512,7 +523,7 @@ export async function sincronizarFilaEmBackground() {
       } catch (itemErr) {
         const erroMsg = itemErr?.message || String(itemErr);
         
-        localStorage.setItem('sync_ultimo_erro', JSON.stringify({
+        armazenamentoOffline.setItem('sync_ultimo_erro', JSON.stringify({
           etapa: etapaSync,
           erro: erroMsg,
           unidade_id: item?.unidade_id,

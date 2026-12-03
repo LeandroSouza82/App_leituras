@@ -1,3 +1,4 @@
+import { armazenamentoOffline, perfilOfflineAtivo } from './armazenamentoOffline.js';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
 import { AppLauncher } from '@capacitor/app-launcher';
@@ -14,14 +15,14 @@ const DEDUPLICACAO_STORAGE_KEY = 'fastleituras_notificacoes_imediatas';
  */
 const getIdsNotificadosHoje = (dataHojeStr) => {
   try {
-    const raw = localStorage.getItem(DEDUPLICACAO_STORAGE_KEY);
+    const raw = armazenamentoOffline.getItem(DEDUPLICACAO_STORAGE_KEY);
     if (!raw) return new Set();
     const parsed = JSON.parse(raw);
     if (parsed?.data === dataHojeStr && Array.isArray(parsed?.ids)) {
       return new Set(parsed.ids.map(String));
     }
     // A data mudou: descarta automaticamente os IDs do dia anterior
-    localStorage.removeItem(DEDUPLICACAO_STORAGE_KEY);
+    armazenamentoOffline.removeItem(DEDUPLICACAO_STORAGE_KEY);
     return new Set();
   } catch {
     return new Set();
@@ -37,7 +38,7 @@ const salvarIdsNotificadosHoje = (dataHojeStr, idsSet) => {
       data: dataHojeStr,
       ids: Array.from(idsSet),
     };
-    localStorage.setItem(DEDUPLICACAO_STORAGE_KEY, JSON.stringify(payload));
+    armazenamentoOffline.setItem(DEDUPLICACAO_STORAGE_KEY, JSON.stringify(payload));
   } catch (error) {
     console.warn('[NotificationService] Falha ao persistir deduplicação no localStorage:', error);
   }
@@ -211,23 +212,26 @@ export const NotificationService = {
 
   // Serializa cancelamento e agendamento para que a lista mais recente prevaleça.
   scheduleReadings(leituras = []) {
+    const perfil = perfilOfflineAtivo();
     const snapshot = leituras.map((leitura) => ({ ...leitura }));
-    agendamentoEmFila = agendamentoEmFila.catch(() => {}).then(() => this._scheduleReadings(snapshot));
+    agendamentoEmFila = agendamentoEmFila.catch(() => {}).then(() => this._scheduleReadings(snapshot, perfil));
     return agendamentoEmFila;
   },
 
   /** Agenda até 25 dias com um resumo por horário (9h e 14h), no máximo 50 avisos. */
-  async _scheduleReadings(leituras) {
+  async _scheduleReadings(leituras, perfil) {
     if (!Capacitor.isNativePlatform()) return true;
+    if (!perfil || perfilOfflineAtivo() !== perfil) return false;
 
     try {
       // Não tenta agendar notificações se a permissão não estiver concedida
       const { granted } = await this.checkPermissionStatus();
-      if (!granted) {
+      if (!granted || perfilOfflineAtivo() !== perfil) {
         return false;
       }
 
       await this.cancelAll();
+      if (perfilOfflineAtivo() !== perfil) return false;
 
       const leiturasNaoConcluidas = leituras
         .filter((leitura) => !leitura.completo)
@@ -255,7 +259,7 @@ export const NotificationService = {
           horariosAdicionados.add(horario.chave);
           notifications.push({
             ...notificacao,
-            id: resolverIdUnicoDoLote(horario.chave, idsUtilizadosNoLote),
+            id: resolverIdUnicoDoLote(perfil.userId + ':' + horario.chave, idsUtilizadosNoLote),
             schedule: { at: horario.at, allowWhileIdle: true },
           });
           if (horario.hoje) idsAgendadosHoje.add(horario.chave);
@@ -273,6 +277,10 @@ export const NotificationService = {
         await LocalNotifications.schedule({
           notifications,
         });
+        if (perfilOfflineAtivo() !== perfil) {
+          await LocalNotifications.cancel({ notifications: notifications.map(({ id }) => ({ id })) });
+          return false;
+        }
         salvarIdsNotificadosHoje(hojeFormatado, idsAgendadosHoje);
       }
       return true;

@@ -1,14 +1,15 @@
 import { getCurrentMonthKey } from '../utils/mesLeituras.js';
+import {
+  armazenamentoOffline, ativarArmazenamentoOffline, desativarArmazenamentoOffline, perfilOfflineAtivo,
+} from './armazenamentoOffline.js';
 
-export const OFFLINE_OWNER_KEY = 'fastleituras_offline_owner_v1';
+export { OFFLINE_OWNER_KEY } from './armazenamentoOffline.js';
 export const OFFLINE_QUEUE_KEYS = [
   'fila_sync_auto', 'fila_sync_leituras_anteriores', 'fila_sync_condominios',
   'leituras_pendentes', 'pendencias_offline',
 ];
-let contaAtiva = null;
-
 // Uma fila ilegível não é uma fila vazia: nunca sobrescrever o registro antigo.
-export const lerFilaPersistida = (key, storage = localStorage) => {
+export const lerFilaPersistida = (key, storage = armazenamentoOffline) => {
   const raw = storage.getItem(key);
   if (raw === null) return [];
   const items = JSON.parse(raw);
@@ -16,12 +17,12 @@ export const lerFilaPersistida = (key, storage = localStorage) => {
   return items;
 };
 
-export const gravarFilaPersistida = (key, items, storage = localStorage) => {
+export const gravarFilaPersistida = (key, items, storage = armazenamentoOffline) => {
   if (!Array.isArray(items)) throw new Error('Formato de fila inválido.');
   const raw = JSON.stringify(items);
   storage.setItem(key, raw);
   if (storage.getItem(key) !== raw) throw new Error('A gravação da fila não foi confirmada.');
-  if (typeof window !== 'undefined' && storage === globalThis.localStorage) {
+  if (typeof window !== 'undefined' && storage === armazenamentoOffline) {
     try { window.dispatchEvent(new CustomEvent('offline_queue_updated')); } catch { /* Persistência já confirmada. */ }
   }
   return true;
@@ -50,7 +51,7 @@ export const identidadeLeitura = (item) => {
   return JSON.stringify([owner, String(item.condominio_id), String(item.unidade_id).trim(), String(item.servico).toUpperCase(), periodo]);
 };
 
-export const enfileirarLeituraPersistida = (item, storage = localStorage) => {
+export const enfileirarLeituraPersistida = (item, storage = armazenamentoOffline) => {
   const identidade = identidadeLeitura(item);
   if (!identidade) throw new Error('Conta, condomínio, unidade, serviço e mês são obrigatórios para enfileirar.');
   const fila = lerFilaPersistida('fila_sync_auto', storage);
@@ -78,12 +79,12 @@ export const obterIdentificadorLeitura = (contexto, fila, ids, gerarUuid) => {
 };
 
 // Remover somente a revisão efetivamente enviada, preservando edições/entradas concorrentes.
-export const removerItemConfirmado = (key, item, storage = localStorage) => {
+export const removerItemConfirmado = (key, item, storage = armazenamentoOffline) => {
   const original = JSON.stringify(item);
   return gravarFilaPersistida(key, lerFilaPersistida(key, storage).filter(f => JSON.stringify(f) !== original), storage);
 };
 
-export const atualizarItemPersistido = (key, item, patch, storage = localStorage) => {
+export const atualizarItemPersistido = (key, item, patch, storage = armazenamentoOffline) => {
   const original = JSON.stringify(item);
   const fila = lerFilaPersistida(key, storage);
   const index = fila.findIndex(f => JSON.stringify(f) === original);
@@ -94,40 +95,17 @@ export const atualizarItemPersistido = (key, item, patch, storage = localStorage
   Object.assign(item, updated);
 };
 
-const temDadosOffline = (storage) => {
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
-    if (OFFLINE_QUEUE_KEYS.includes(key)) {
-      // JSON corrompido também precisa ser preservado/reconciliado.
-      if ((storage.getItem(key) || '').trim() !== '[]') return true;
-    } else if (/^(condominios_cache|leituras_db_ids|foto_|valor_|concluido_|unidades_|leituras_anteriores_|fastleituras_envios_ucondo_v1_)/.test(key || '')) {
-      return true;
-    }
-  }
-  return false;
+export const prepararContaOffline = ativarArmazenamentoOffline;
+export const encerrarContaOffline = desativarArmazenamentoOffline;
+export const contaOfflineAtiva = (storage = globalThis.localStorage) => {
+  const perfil = perfilOfflineAtivo();
+  return perfil?.storage === storage ? perfil?.userId ?? null : null;
 };
 
-export const prepararContaOffline = (userId, storage = localStorage) => {
-  contaAtiva = null;
-  if (!userId) throw new Error('Entre na sua conta para acessar os dados offline.');
-  const owner = storage.getItem(OFFLINE_OWNER_KEY);
-  if (owner && owner !== userId && temDadosOffline(storage)) {
-    throw new Error('Há dados offline preservados de outra conta neste aparelho. Entre na conta que os salvou. A troca de conta exige a reconciliação desses dados.');
-  }
-  storage.setItem(OFFLINE_OWNER_KEY, userId);
-  if (storage.getItem(OFFLINE_OWNER_KEY) !== userId) throw new Error('Não foi possível proteger a conta dos dados offline.');
-  contaAtiva = userId;
-  return userId;
-};
-
-export const encerrarContaOffline = () => { contaAtiva = null; };
-export const contaOfflineAtiva = (storage = localStorage) =>
-  contaAtiva && storage.getItem(OFFLINE_OWNER_KEY) === contaAtiva ? contaAtiva : null;
-
-export const resumirPendenciasOffline = (storage = localStorage) => {
+export const resumirPendenciasOffline = (storage = armazenamentoOffline) => {
   let quantidade = 0;
   let precisaRevisao = false;
-  const owner = contaOfflineAtiva(storage);
+  const owner = storage === armazenamentoOffline ? contaOfflineAtiva() : contaOfflineAtiva(storage);
   for (const key of OFFLINE_QUEUE_KEYS) {
     try {
       const items = lerFilaPersistida(key, storage);
@@ -142,22 +120,27 @@ export const resumirPendenciasOffline = (storage = localStorage) => {
   return { quantidade, precisaRevisao };
 };
 
-export const exigirContaOffline = (userId = contaOfflineAtiva(), storage = localStorage) => {
+export const exigirContaOffline = (userId = contaOfflineAtiva(), storage = globalThis.localStorage) => {
   if (!userId || contaOfflineAtiva(storage) !== userId) throw new Error('A conta mudou ou foi desconectada. A pendência permanece no aparelho.');
   return userId;
 };
 
 // getSession permite captura offline; getUser(token) verifica a identidade antes de enviar.
 // O cliente de envio usa o token capturado, sem acompanhar a troca de sessão global.
-export const capturarContextoSync = async (auth, criarCliente, storage = localStorage) => {
+export const capturarContextoSync = async (auth, criarCliente, storage = globalThis.localStorage) => {
+  const perfil = perfilOfflineAtivo();
+  if (!perfil) return null;
   const { data, error } = await auth.getSession();
   if (error || !data?.session?.access_token) return null;
   const session = data.session;
   const owner = session.user?.id;
-  if (contaOfflineAtiva(storage) !== owner) return null;
+  if (perfilOfflineAtivo() !== perfil || contaOfflineAtiva(storage) !== owner) return null;
   const token = session.access_token;
   const { data: verified, error: userError } = await auth.getUser(token);
-  if (userError || verified?.user?.id !== owner || contaOfflineAtiva(storage) !== owner) return null;
-  const assertActive = () => exigirContaOffline(owner, storage);
+  if (userError || verified?.user?.id !== owner || perfilOfflineAtivo() !== perfil) return null;
+  const assertActive = () => {
+    if (perfilOfflineAtivo() !== perfil) throw new Error('A conta mudou ou foi desconectada. A pendência permanece no aparelho.');
+    return exigirContaOffline(owner, storage);
+  };
   return { userId: owner, assertActive, client: criarCliente(token, assertActive) };
 };

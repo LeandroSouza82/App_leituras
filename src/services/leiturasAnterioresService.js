@@ -1,6 +1,8 @@
+import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { supabase } from './supabase.js';
 import { temConexaoInternetUtil } from './networkQualityService.js';
 import { parseLeituraNumerica } from '../utils/leituraNumerica.js';
+import { getCurrentMonthKey } from '../utils/mesLeituras.js';
 
 const PROPRIEDADE_POR_SERVICO = {
   AGUA: 'leitura_anterior',
@@ -54,7 +56,7 @@ export const obterLeituraAnterior = (condominioId, unidadeId, servico = 'AGUA') 
   // 1. Gaveta unificada (leituras_anteriores_${condId}) - varre do final para o início (mais recente)
   const chaveUnificada = `leituras_anteriores_${condId}`;
   try {
-    const raw = localStorage.getItem(chaveUnificada);
+    const raw = armazenamentoOffline.getItem(chaveUnificada);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -74,7 +76,7 @@ export const obterLeituraAnterior = (condominioId, unidadeId, servico = 'AGUA') 
   // 2. Gaveta por serviço (leituras_anteriores_${condId}_${srv}) - varre do final para o início
   const chaveServico = `leituras_anteriores_${condId}_${srv}`;
   try {
-    const rawServico = localStorage.getItem(chaveServico);
+    const rawServico = armazenamentoOffline.getItem(chaveServico);
     if (rawServico) {
       const parsedServico = JSON.parse(rawServico);
       if (Array.isArray(parsedServico) && parsedServico.length > 0) {
@@ -112,7 +114,7 @@ export const obterMapaLeiturasAnteriores = (condominioId, servico = 'AGUA') => {
   // 1. Lê gaveta unificada (itera em ordem; entradas posteriores sobrescrevem anteriores)
   const chaveUnificada = `leituras_anteriores_${condId}`;
   try {
-    const raw = localStorage.getItem(chaveUnificada);
+    const raw = armazenamentoOffline.getItem(chaveUnificada);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -131,7 +133,7 @@ export const obterMapaLeiturasAnteriores = (condominioId, servico = 'AGUA') => {
   // 2. Complementa com gaveta por serviço para unidades sem valor na unificada
   const chaveServico = `leituras_anteriores_${condId}_${srv}`;
   try {
-    const rawServico = localStorage.getItem(chaveServico);
+    const rawServico = armazenamentoOffline.getItem(chaveServico);
     if (rawServico) {
       const parsedServico = JSON.parse(rawServico);
       if (Array.isArray(parsedServico)) {
@@ -168,7 +170,7 @@ export const sincronizarLeiturasNuvemParaLocal = async (condominioId) => {
   const chaveLocal = `leituras_anteriores_${condominioId}`;
 
   // Sai imediatamente se a gaveta local já existe — sem custo de rede
-  const gaveta = localStorage.getItem(chaveLocal);
+  const gaveta = armazenamentoOffline.getItem(chaveLocal);
   if (gaveta !== null) return;
 
   try {
@@ -183,14 +185,16 @@ export const sincronizarLeiturasNuvemParaLocal = async (condominioId) => {
     if (!userId) return;
 
     // Busca as leituras anteriores do condomínio na nuvem.
-    // A RLS da tabela `unidades_leituras` filtra automaticamente por usuário autenticado.
+    // A RLS da tabela `unidades_leituras` aplica as permissões de conta e de equipe.
     // O campo `condominio_nome` armazena o condominio_id conforme ucondoImportService.
     const { data, error } = await supabase
       .from('unidades_leituras')
       .select('unidade, leitura_anterior, servico, atualizado_em')
       .eq('condominio_nome', condominioId)
-      .eq('leiturista_id', userId)
-      .order('atualizado_em', { ascending: true });
+      .or('mes_referencia.is.null,mes_referencia.lte.' + getCurrentMonthKey())
+      .order('mes_referencia', { ascending: true, nullsFirst: true })
+      .order('atualizado_em', { ascending: true })
+      .order('id');
 
     if (error || !data || data.length === 0) return;
 
@@ -213,10 +217,10 @@ export const sincronizarLeiturasNuvemParaLocal = async (condominioId) => {
     const leiturasUnificadas = Array.from(unificadaPorUnidade.values());
     if (leiturasUnificadas.length === 0) return;
 
-    localStorage.setItem(chaveLocal, JSON.stringify(leiturasUnificadas));
+    armazenamentoOffline.setItem(chaveLocal, JSON.stringify(leiturasUnificadas));
     for (const [servico, mapa] of Object.entries(leiturasPorServico)) {
       if (mapa.size > 0) {
-        localStorage.setItem(
+        armazenamentoOffline.setItem(
           `leituras_anteriores_${condominioId}_${servico}`,
           JSON.stringify(Array.from(mapa.values()))
         );

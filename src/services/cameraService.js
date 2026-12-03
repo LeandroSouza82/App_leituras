@@ -1,5 +1,5 @@
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from './arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { supabase } from './supabase';
 

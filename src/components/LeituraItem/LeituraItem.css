@@ -207,10 +207,36 @@
   flex-shrink: 0;
 }
 
+.item-value-edit {
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-size: .9rem;
+}
+
 .item-btns {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.item-row-actions--compartilhado {
+  flex-wrap: wrap;
+}
+
+.item-row-actions--compartilhado .item-value-edit {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.item-row-actions--compartilhado .item-btns {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 /* Botão base (rota / cam / mais) */

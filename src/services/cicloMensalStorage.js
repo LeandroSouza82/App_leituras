@@ -1,4 +1,5 @@
 import { parseLeituraNumerica } from '../utils/leituraNumerica.js';
+import { chavesDoArmazenamento } from './armazenamentoOffline.js';
 
 const PROPRIEDADES = { agua: 'leitura_anterior', gas: 'leitura_anterior_gas', energia: 'leitura_anterior_energia' };
 const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -43,8 +44,7 @@ export const criarCicloMensalStorage = ({ storage, exigirConta, arquivar, enfile
 
     if (!plano) {
       const dados = {};
-      for (let i = 0; i < storage.length; i++) {
-        const key = storage.key(i);
+      for (const key of chavesDoArmazenamento(storage)) {
         if (PREFIXOS.some(prefixo => key?.startsWith(`${prefixo}${condId}_`))) dados[key] = storage.getItem(key);
       }
       if (Object.entries(dados).some(([key, value]) => key.startsWith('foto_pendente_') && value === 'true')) {
@@ -112,8 +112,7 @@ export const criarCicloMensalStorage = ({ storage, exigirConta, arquivar, enfile
       const atual = storage.getItem(key);
       if (atual !== value && !(plano.aplicando && atual === null)) alterado = true;
     }
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i);
+    for (const key of chavesDoArmazenamento(storage)) {
       if (PREFIXOS.some(prefixo => key?.startsWith(`${prefixo}${condId}_`)) && !(key in plano.dados)) alterado = true;
     }
     if (alterado) {
@@ -122,8 +121,10 @@ export const criarCicloMensalStorage = ({ storage, exigirConta, arquivar, enfile
       if (!plano.aplicando) storage.removeItem(chaveDiario);
       throw new Error('Uma leitura foi alterada durante o fechamento. Os dados foram preservados; tente novamente.');
     }
-    for (const lote of plano.lotes) {
-      enfileirar(condId, lote.leituras, lote.servico, { userId: owner, mesReferencia: plano.destino });
+    if (!condominio.compartilhado) {
+      for (const lote of plano.lotes) {
+        enfileirar(condId, lote.leituras, lote.servico, { userId: owner, mesReferencia: plano.destino });
+      }
     }
     plano.aplicando = true;
     gravar(chaveDiario, JSON.stringify(plano));

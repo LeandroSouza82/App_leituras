@@ -1,7 +1,8 @@
+import { armazenamentoOffline } from '../../services/armazenamentoOffline.js';
 import { carregarUnidadesSemMedidor, definirUnidadeSemMedidor, lerUnidadesSemMedidor } from '../../services/unidadesSemMedidorService';
 import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Camera as CameraIcon, X, CheckCircle, Settings, FileSpreadsheet, Upload, Trash2 } from 'lucide-react';
-import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
+import { Filesystem, Directory, Encoding } from '../../services/arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { LeituraService } from '../../services/leituraService';
 import { CameraService } from '../../services/cameraService';
@@ -94,7 +95,7 @@ const parseLeituraNum = (valor) => parseLeituraNumerica(valor);
 const obterLeituraAtualPersistida = (condominioId, unidadeId, servico) => {
   const chaveLocal = gerarChaveLeituraLocal(condominioId, unidadeId, servico);
   if (!chaveLocal) return null;
-  const valor = localStorage.getItem(`valor_${chaveLocal}`);
+  const valor = armazenamentoOffline.getItem(`valor_${chaveLocal}`);
   if (valor === null || valor === undefined || valor === '') return null;
   return valor;
 };
@@ -382,7 +383,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       const carregarDadosIniciais = async () => {
         try {
           const cicloCondId = leitura?.id || leitura?.condominio_id;
-          if (!localStorage.getItem(`ciclo_mensal_${cicloCondId}`)) {
+          if (!armazenamentoOffline.getItem(`ciclo_mensal_${cicloCondId}`)) {
             await cicloMensalService.processar({ condominio: leitura, mesAtual: getCurrentMonthKey() });
           }
           // 1. Carregar status das fotos salvas no FS
@@ -410,9 +411,9 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
 
           // 3. Fallback para localStorage se FS falhar
           if (unidadesParaCarregar.length === 0) {
-            const salvas = localStorage.getItem(`unidades_${condId}`);
+            const salvas = armazenamentoOffline.getItem(`unidades_${condId}`);
             if (!salvas && storageKey) {
-                const oldSalvas = localStorage.getItem(storageKey);
+                const oldSalvas = armazenamentoOffline.getItem(storageKey);
                 if (oldSalvas) unidadesParaCarregar = JSON.parse(oldSalvas);
             } else if (salvas) {
               unidadesParaCarregar = JSON.parse(salvas);
@@ -446,7 +447,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
             setUnidadesAtualizadas(unidadesOrdenadas);
 
             // Regravar o cache já na ordem correta para sanar arquivos antigos
-            localStorage.setItem(`unidades_${condId}`, JSON.stringify(unidadesOrdenadas));
+            armazenamentoOffline.setItem(`unidades_${condId}`, JSON.stringify(unidadesOrdenadas));
             Filesystem.writeFile({
               path: `unidades_${condId}.json`,
               data: JSON.stringify(unidadesOrdenadas),
@@ -476,7 +477,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
 
             const parseCheck = (key) => {
               try {
-                const str = localStorage.getItem(key);
+                const str = armazenamentoOffline.getItem(key);
                 if (!str) return false;
                 const arr = JSON.parse(str);
                 return Array.isArray(arr) && arr.length > 0;
@@ -645,7 +646,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
                 capturadas[unidade][servico] = webUrl;
 
                 if (chaveLocal) {
-                  const localVal = localStorage.getItem(`valor_${chaveLocal}`);
+                  const localVal = armazenamentoOffline.getItem(`valor_${chaveLocal}`);
                   if (localVal) {
                     if (!valoresSalvos[unidade]) valoresSalvos[unidade] = {};
                     valoresSalvos[unidade][servico] = formatarLeituraLocal(localVal);
@@ -693,7 +694,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
               capturadas[unidade][servico] = webUrl;
 
               if (chaveLocal) {
-                const localVal = localStorage.getItem(`valor_${chaveLocal}`);
+                const localVal = armazenamentoOffline.getItem(`valor_${chaveLocal}`);
                 if (localVal) {
                   if (!valoresSalvos[unidade]) valoresSalvos[unidade] = {};
                   valoresSalvos[unidade][servico] = formatarLeituraLocal(localVal);
@@ -709,8 +710,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
 
       // Varre também todo o localStorage para garantir que qualquer valor salvo (mesmo sem foto física) seja carregado
       try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
+        for (const key of armazenamentoOffline.chaves()) {
           if (key && key.startsWith(`valor_${leitura.id}_`)) {
             // Formato: valor_{leitura.id}_{unidadeId}_{tipoMedicao}
             const resto = key.replace(`valor_${leitura.id}_`, '');
@@ -718,7 +718,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
             if (lastUnderscore !== -1) {
               const unidade = resto.substring(0, lastUnderscore);
               const servico = resto.substring(lastUnderscore + 1).toLowerCase();
-              const val = localStorage.getItem(key);
+              const val = armazenamentoOffline.getItem(key);
               if (val) {
                 if (!valoresSalvos[unidade]) valoresSalvos[unidade] = {};
                 valoresSalvos[unidade][servico] = formatarLeituraLocal(val);
@@ -736,9 +736,8 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       // Carrega a memória persistente de unidades concluídas salvas no localStorage
       const concluidosSalvos = {};
       try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith(`concluido_${leitura.id}_`) && localStorage.getItem(key) === 'true') {
+        for (const key of armazenamentoOffline.chaves()) {
+          if (key && key.startsWith(`concluido_${leitura.id}_`) && armazenamentoOffline.getItem(key) === 'true') {
             // Formato: concluido_{leitura.id}_{unidadeId}_{tipoMedicao}
             const identidade = key.slice(`concluido_${leitura.id}_`.length);
             const separador = identidade.lastIndexOf('_');
@@ -798,12 +797,12 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       const servicoKey = tipoMedicaoAtivo.toLowerCase();
 
       // 1. LIMPEZA IMEDIATA (LOCAL-FIRST) PARA NÃO BLOQUEAR A UI
-      localStorage.removeItem(`valor_${leitura.id}_${unidadeId}_${tipoMedicaoAtivo}`);
-      localStorage.removeItem(`valor_${leitura.id}_${unidadeId}_${tipoServico}`);
-      localStorage.removeItem(`concluido_${leitura.id}_${unidadeId}_${servicoKey}`);
-      localStorage.removeItem(`concluido_${leitura.id}_${unidadeId}_${tipoServico}`);
+      armazenamentoOffline.removeItem(`valor_${leitura.id}_${unidadeId}_${tipoMedicaoAtivo}`);
+      armazenamentoOffline.removeItem(`valor_${leitura.id}_${unidadeId}_${tipoServico}`);
+      armazenamentoOffline.removeItem(`concluido_${leitura.id}_${unidadeId}_${servicoKey}`);
+      armazenamentoOffline.removeItem(`concluido_${leitura.id}_${unidadeId}_${tipoServico}`);
       const chaveFoto = gerarChaveLeituraLocal(leitura.id, unidadeId, servicoKey);
-      const fotoPathExcluida = localStorage.getItem(`foto_path_${chaveFoto}`);
+      const fotoPathExcluida = armazenamentoOffline.getItem(`foto_path_${chaveFoto}`);
       FotoLeituraService.esquecerFoto(chaveFoto);
       delete origensFotosRef.current[chaveFoto];
 
@@ -879,7 +878,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
           const condominioNomeAtual = String(leitura?.nome ?? '').trim().toLowerCase();
 
           ['fila_sync_auto', 'leituras_pendentes'].forEach((key) => {
-            const raw = localStorage.getItem(key);
+            const raw = armazenamentoOffline.getItem(key);
             if (raw) {
               const filaAtual = JSON.parse(raw);
               if (Array.isArray(filaAtual) && filaAtual.length > 0) {
@@ -893,7 +892,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
                   const mesmoServico = (item.servico ?? item.tipoServico ?? '').toUpperCase() === tipoServico;
                   return !(mesmoCondominio && mesmaUnidade && mesmoServico);
                 });
-                localStorage.setItem(key, JSON.stringify(filaFiltrada));
+                armazenamentoOffline.setItem(key, JSON.stringify(filaFiltrada));
               }
             }
           });
@@ -986,7 +985,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       // NOVO: Persiste no LocalStorage (Garantia de Sobrevivência)
       try {
         const chaveStorage = `leituras_anteriores_${condId}`;
-        const str = localStorage.getItem(chaveStorage);
+        const str = armazenamentoOffline.getItem(chaveStorage);
         if (str) {
           let arr = JSON.parse(str);
           if (Array.isArray(arr)) {
@@ -1003,7 +1002,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
                 leitura_atual: valorNumerico
               });
             }
-            localStorage.setItem(chaveStorage, JSON.stringify(arr));
+            armazenamentoOffline.setItem(chaveStorage, JSON.stringify(arr));
           }
         }
       } catch(e) {
@@ -1015,21 +1014,21 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
           '[LEITURA LOCAL] Não foi possível gerar a chave de persistência'
         );
       } else {
-        localStorage.setItem(
+        armazenamentoOffline.setItem(
           `valor_${chaveLocal}`,
           String(valorNumerico)
         );
-        localStorage.setItem(
+        armazenamentoOffline.setItem(
           `concluido_${chaveLocal}`,
           'true'
         );
-        localStorage.removeItem(`foto_pendente_${chaveLocal}`);
+        armazenamentoOffline.removeItem(`foto_pendente_${chaveLocal}`);
         if (localFileName) {
-          localStorage.setItem(
+          armazenamentoOffline.setItem(
             `foto_path_${chaveLocal}`,
             localFileName
           );
-          localStorage.setItem(
+          armazenamentoOffline.setItem(
             `foto_directory_${chaveLocal}`,
             'DATA'
           );
@@ -1194,7 +1193,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
 
   const handleEnviarUcondo = async () => {
     try {
-      const cicloSalvo = JSON.parse(localStorage.getItem(`ciclo_mensal_${leitura.id}`) || 'null');
+      const cicloSalvo = JSON.parse(armazenamentoOffline.getItem(`ciclo_mensal_${leitura.id}`) || 'null');
       if (cicloSalvo && cicloSalvo.mes !== getCurrentMonthKey()) throw new Error('Este condomínio ainda possui um ciclo anterior aberto. Confira as pendências antes de enviar leituras do mês novo.');
       const periodo = leitura?.mesReferencia || getCurrentMonthKey();
       if (periodo !== getCurrentMonthKey()) throw new Error('Confira o mês das leituras antes de solicitar o envio.');
@@ -1202,7 +1201,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       if (!validacao.isValid) throw new Error(`Confira a leitura e a foto da unidade ${validacao.unidade} (${validacao.servico.toUpperCase()}) antes de enviar.`);
       const owner = exigirContaOffline();
       const fila = lerFilaPersistida('fila_sync_auto');
-      const ids = JSON.parse(localStorage.getItem('leituras_db_ids') || '{}');
+      const ids = JSON.parse(armazenamentoOffline.getItem('leituras_db_ids') || '{}');
       const itens = [];
       for (const unidade of listaCompleta) {
         for (const srv of servicosAtivos) {
@@ -1216,12 +1215,12 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
             sem_medidor: dispensada,
             leitura_atual: dispensada ? 0 : parseLeituraNum(obterLeituraAtualPersistida(leitura.id, unidade, srv) ?? obterLeituraAtualLocal(leiturasValores, unidade, srv)),
             data_leitura: new Date().toISOString(), fileName: dispensada ? null : `Apto${unidade}_${servico}.jpg`,
-            photoPath: dispensada ? null : localStorage.getItem(`foto_path_${chaveLocal}`),
-            photoDirectory: localStorage.getItem(`foto_directory_${chaveLocal}`) || 'DATA',
+            photoPath: dispensada ? null : armazenamentoOffline.getItem(`foto_path_${chaveLocal}`),
+            photoDirectory: armazenamentoOffline.getItem(`foto_directory_${chaveLocal}`) || 'DATA',
           });
         }
       }
-      localStorage.setItem('leituras_db_ids', JSON.stringify(ids));
+      armazenamentoOffline.setItem('leituras_db_ids', JSON.stringify(ids));
       registrarEnvioUcondo({ userId: owner, condominioId: leitura.id, nome: leitura.nome, periodo,
         servicos: servicosAtivos.map(s => s.toUpperCase()), itens });
       setAvisoEnvioUcondo({ condominioId: leitura.id, mensagem: 'Envio solicitado. Acompanhe em “Envios para o uCondo” na tela principal. Você pode continuar o próximo condomínio.' });
@@ -1278,10 +1277,10 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
 
         const chaveLocal = gerarChaveLeituraLocal(condId, apStr, srvKey);
         const fotoPathPersistida = chaveLocal
-          ? localStorage.getItem(`foto_path_${chaveLocal}`)
+          ? armazenamentoOffline.getItem(`foto_path_${chaveLocal}`)
           : null;
         const concluidoPersistido = chaveLocal
-          ? localStorage.getItem(`concluido_${chaveLocal}`) === 'true'
+          ? armazenamentoOffline.getItem(`concluido_${chaveLocal}`) === 'true'
           : false;
         const temFotoPersistida = Boolean(fotoPathPersistida) && concluidoPersistido;
 
@@ -1315,7 +1314,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
   };
 
   const executeExport = async (scope) => {
-    const cicloSalvo = JSON.parse(localStorage.getItem(`ciclo_mensal_${leitura.id}`) || 'null');
+    const cicloSalvo = JSON.parse(armazenamentoOffline.getItem(`ciclo_mensal_${leitura.id}`) || 'null');
     if (cicloSalvo && cicloSalvo.mes !== getCurrentMonthKey()) {
       await customAlert('Este condomínio ainda possui um ciclo anterior aberto. Confira as pendências e use “Limpar / Iniciar Próximo Mês” antes de enviar leituras do mês novo.');
       return;
@@ -1438,7 +1437,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       // -------------------------------------------------
       etapaAtual = 'MONTAR_PAYLOAD';
       const filaAtual = lerFilaPersistida('fila_sync_auto');
-      const leiturasDbIds = JSON.parse(localStorage.getItem('leituras_db_ids') || '{}');
+      const leiturasDbIds = JSON.parse(armazenamentoOffline.getItem('leituras_db_ids') || '{}');
 
       const ano = leitura?.ano_referencia || new Date().getFullYear();
       const mes = leitura?.mes_referencia || (new Date().getMonth() + 1);
@@ -1505,7 +1504,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
 
         if (leiturasDbIds[chaveLeitura] !== dbIdExistente) {
           leiturasDbIds[chaveLeitura] = dbIdExistente;
-          localStorage.setItem('leituras_db_ids', JSON.stringify(leiturasDbIds));
+          armazenamentoOffline.setItem('leituras_db_ids', JSON.stringify(leiturasDbIds));
         }
 
         const payload = {
@@ -1550,7 +1549,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
         }
       }
 
-      const filaDepoisSync = JSON.parse(localStorage.getItem('fila_sync_auto') || '[]').length;
+      const filaDepoisSync = JSON.parse(armazenamentoOffline.getItem('fila_sync_auto') || '[]').length;
 
       // -------------------------------------------------
       // VALIDAÇÃO MATEMÁTICA: Atual < Anterior
@@ -1617,7 +1616,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
         exibirToastSucesso();
 
         // DIAGNÓSTICO: Verifica se o sync iniciou
-        const syncDebugRAW = localStorage.getItem('sync_debug');
+        const syncDebugRAW = armazenamentoOffline.getItem('sync_debug');
         if (!syncDebugRAW) {
           await customAlert(`Fila: ${filaDepoisSync}\nItens foram enfileirados, mas sincronizarFilaEmBackground não foi disparado (localStorage vazio).`, 'SYNC NÃO INICIOU');
         } else {
@@ -1672,7 +1671,7 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
   // 3. TRAVA DE SEGURANÇA (APÓS TODOS OS HOOKS)
   if (!isOpen || !leitura) return null;
 
-  if (localStorage.getItem(`ciclo_mensal_diario_${leitura.id}`)) {
+  if (armazenamentoOffline.getItem(`ciclo_mensal_diario_${leitura.id}`)) {
     return <div className="foto-modal-overlay"><div className="foto-modal-container" role="alert">
       <p>O fechamento deste ciclo foi interrompido. As leituras e fotos estão preservadas. Retome o fechamento antes de editar.</p>
       <button type="button" disabled={isProcessing} onClick={handleLimparMes}>Tentar novamente</button>

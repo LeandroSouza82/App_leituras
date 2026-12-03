@@ -4,7 +4,7 @@ import { CheckCircle2, Loader2, Upload, FileSpreadsheet } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../services/supabase';
 import { FilePickerService } from '../services/filePickerService';
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from '../services/arquivosOffline.js';
 import { UCondoImportService } from '../services/ucondoImportService';
 
 const normalizeHeader = (value) =>

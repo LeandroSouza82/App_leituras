@@ -1,13 +1,14 @@
-import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Filesystem, Directory } from './arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { filesystemService } from './filesystemService.js';
+import { armazenamentoOffline, chavesDoArmazenamento } from './armazenamentoOffline.js';
 
 // A foto pertence ao ciclo ativo mesmo quando a leitura ainda não foi validada.
 // Reutiliza o backup oficial; fotos pendentes nunca entram na fila de leituras.
 export const criarFotoLeituraService = ({
   arquivos = Filesystem,
   backups = filesystemService,
-  storage = globalThis.localStorage,
+  storage = armazenamentoOffline,
   converterUri = (uri) => Capacitor.convertFileSrc(uri),
 } = {}) => ({
   verificarSubstituicao({ chaveLocal, condominioId, unidadeId, servico }) {
@@ -90,8 +91,7 @@ export const criarFotoLeituraService = ({
   async listarFotosAtivas(condominioId) {
     const prefixo = `foto_path_${condominioId}_`;
     const chaves = [];
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i);
+    for (const key of chavesDoArmazenamento(storage)) {
       if (key?.startsWith(prefixo)) chaves.push(key);
     }
 

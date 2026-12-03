@@ -1,3 +1,4 @@
+import { armazenamentoOffline } from '../../services/armazenamentoOffline.js';
 import { customAlert } from '../../components/CustomPrompt/CustomPrompt';
 import { useState, useEffect } from 'react';
 import { Building2, Calendar, Gauge, KeyRound, MapPin, Navigation, Phone, X, LocateFixed } from 'lucide-react';
@@ -91,9 +92,9 @@ const CondominioDetalheModal = ({ isOpen, onClose, condominio }) => {
 
       // 2. Persistência Offline-First (Garante a gravação sem internet)
       try {
-        const cache = JSON.parse(localStorage.getItem('condominios_cache') || '[]');
+        const cache = JSON.parse(armazenamentoOffline.getItem('condominios_cache') || '[]');
         const novoCache = cache.map(c => String(c.id) === String(condominio.id) ? { ...c, latitude, longitude } : c);
-        localStorage.setItem('condominios_cache', JSON.stringify(novoCache));
+        armazenamentoOffline.setItem('condominios_cache', JSON.stringify(novoCache));
       } catch (e) {}
 
       // 3. Sincronização em Background (Silenciosa, não bloqueia o usuário)
