@@ -7,7 +7,7 @@ import './convite.css';
 
 // Sem URL configurada no build, a página mantém o APK oficial publicado (comportamento da 1.2.18).
 const apk = urlApkConvite(import.meta.env)
-  ?? 'https://github.com/LeandroSouza82/App_leituras/releases/download/v1.2.16/Fast-Leituras-1.2.16.apk';
+  ?? 'https://github.com/LeandroSouza82/App_leituras/releases/download/v1.2.19/Fast-Leituras-1.2.19.apk';
 const root = createRoot(document.getElementById('root'));
 
 // Tempo para o Android trocar para o app. Se a página continuar visível, o app não abriu.
