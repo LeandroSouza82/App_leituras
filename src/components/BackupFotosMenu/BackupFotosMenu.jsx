@@ -453,7 +453,9 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
       if (analise.candidatos.length === 0) {
         const motivo = analise.nuvemIndisponivel
           ? 'Sem conexão com a nuvem agora. Nada foi apagado; tente de novo com internet.'
-          : 'Nada para liberar: as fotos no aparelho ainda são necessárias ou ainda não foram confirmadas na nuvem.';
+          : analise.antigasNoAparelho > 0
+            ? `Nada para liberar agora. Há ${analise.antigasNoAparelho} foto(s) de meses antigos no aparelho, mas nenhuma pôde ser confirmada como idêntica à da nuvem${analise.protegidas ? ` (${analise.protegidas} ainda pendente(s) ou em uso)` : ''}. Elas foram mantidas.`
+            : 'Nada para liberar: o aparelho só tem fotos do mês atual e do mês passado, que são mantidas.';
         await customAlert(motivo, 'Liberar espaço');
         return;
       }

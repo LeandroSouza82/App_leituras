@@ -3,7 +3,8 @@ import { Filesystem, Directory } from './arquivosOffline.js';
 import { armazenamentoOffline, perfilOfflineAtivo } from './armazenamentoOffline.js';
 import { supabase } from './supabase';
 import { OFFLINE_QUEUE_KEYS } from './offlineQueueStorage.js';
-import { criarLimpezaFotos } from './limpezaFotosCore.js';
+import { criarLimpezaFotos, bytesDeBase64 } from './limpezaFotosCore.js';
+import { md5DeBytes } from './md5.js';
 
 const TAMANHO_PAGINA = 1000;
 const LOTE_ASSINATURA = 100;
@@ -45,6 +46,27 @@ const confirmarStorage = async (paths) => {
   return existentes;
 };
 
+// Fotos antigas (set/out 2026) foram enviadas para leituras/<id>_<arquivo>.jpg, sem SHA-256
+// no nome. O Storage guarda size e eTag (MD5 do conteúdo) de cada objeto: listamos a pasta
+// (o RLS só mostra os objetos da própria conta) para comparar com a foto do aparelho.
+const listarObjetosLegados = async () => {
+  const objetos = [];
+  for (let offset = 0; ; offset += TAMANHO_PAGINA) {
+    const { data, error } = await supabase.storage.from('fotos_leituras').list('leituras', {
+      limit: TAMANHO_PAGINA,
+      offset,
+      sortBy: { column: 'name', order: 'asc' },
+    });
+    if (error) throw error;
+    for (const item of data || []) {
+      if (!item?.name || !item.metadata) continue;
+      objetos.push({ path: `leituras/${item.name}`, size: item.metadata.size, md5: item.metadata.eTag });
+    }
+    if (!data || data.length < TAMANHO_PAGINA) break;
+  }
+  return objetos;
+};
+
 const nucleo = criarLimpezaFotos({
   arquivos: Filesystem,
   directory: Directory.Data,
@@ -52,6 +74,8 @@ const nucleo = criarLimpezaFotos({
   chavesFilas: OFFLINE_QUEUE_KEYS,
   consultarNuvem,
   confirmarStorage,
+  listarObjetosLegados,
+  md5: (base64) => md5DeBytes(bytesDeBase64(base64)),
 });
 
 export const limpezaFotosService = {

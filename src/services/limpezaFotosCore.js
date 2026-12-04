@@ -3,8 +3,9 @@
 // Regras de segurança — uma foto só sai do aparelho quando TODAS valem:
 //   • não está em nenhuma fila offline (OFFLINE_QUEUE_KEYS) nem em foto_path_* do ciclo ativo;
 //   • motivo "nuvem": pasta arquivada de mês anterior ao mês passado E o mesmo conteúdo
-//     (SHA-256, o mesmo hash que o syncService põe no caminho do Storage) está em
-//     leituras_detalhes da conta E o objeto existe no Storage (signed URL emitida);
+//     está registrado em leituras_detalhes da conta E o objeto existe no Storage.
+//     "Mesmo conteúdo" = SHA-256 igual ao do caminho (fotos novas) ou, para fotos
+//     antigas sem hash no caminho, tamanho + MD5 iguais ao eTag do objeto no Storage;
 //   • motivo "duplicada": foto do lote atual que ninguém referencia e cuja cópia idêntica
 //     (mesmo hash) já está numa pasta arquivada do mesmo condomínio.
 // Fila ilegível = erro (nunca "fila vazia"). Na dúvida, a foto fica.
@@ -26,11 +27,16 @@ export const mesAnteriorDe = (ms) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export const sha256DeBase64 = async (base64) => {
+export const bytesDeBase64 = (base64) => {
   const limpo = String(base64).includes(',') ? String(base64).split(',')[1] : String(base64);
   const binario = atob(limpo);
   const bytes = new Uint8Array(binario.length);
   for (let i = 0; i < binario.length; i++) bytes[i] = binario.charCodeAt(i);
+  return bytes;
+};
+
+export const sha256DeBase64 = async (base64) => {
+  const bytes = bytesDeBase64(base64);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 };
@@ -97,6 +103,8 @@ export const criarLimpezaFotos = ({
   chavesFilas,         // OFFLINE_QUEUE_KEYS
   consultarNuvem,      // async () => [foto_url, ...] da conta atual
   confirmarStorage,    // async (paths) => Set(paths existentes)
+  listarObjetosLegados = async () => [], // async () => [{ path, size, md5 }] do Storage (fotos sem hash no caminho)
+  md5 = null,          // (base64) => hex; sem ele, fotos antigas sem hash nunca são confirmadas
   agora = () => Date.now(),
   hash = sha256DeBase64,
 }) => {
@@ -136,16 +144,27 @@ export const criarLimpezaFotos = ({
   };
 
   const cacheHash = new Map();
-  const hashDe = async (foto) => {
-    if (!cacheHash.has(foto.path)) {
+  const cacheMd5 = new Map();
+  const cacheDados = new Map();
+  const dadosDe = async (foto) => {
+    if (!cacheDados.has(foto.path)) {
       const { data } = await arquivos.readFile({ path: foto.path, directory });
-      cacheHash.set(foto.path, await hash(data));
+      cacheDados.set(foto.path, data);
     }
+    return cacheDados.get(foto.path);
+  };
+  const hashDe = async (foto) => {
+    if (!cacheHash.has(foto.path)) cacheHash.set(foto.path, await hash(await dadosDe(foto)));
     return cacheHash.get(foto.path);
+  };
+  const md5De = async (foto) => {
+    if (!cacheMd5.has(foto.path)) cacheMd5.set(foto.path, md5(await dadosDe(foto)));
+    return cacheMd5.get(foto.path);
   };
 
   const analisar = async ({ incluirDuplicadas = true, usarNuvem = true } = {}) => {
     cacheHash.clear();
+    cacheMd5.clear();
     const fotos = await listarFotos();
     const protegida = montarProtecao(storage, chavesFilas);
     const mesLimite = mesAnteriorDe(agora());
@@ -161,12 +180,24 @@ export const criarLimpezaFotos = ({
     });
     if (usarNuvem && antigosLivres.length > 0) {
       let hashesNuvem = null;
+      const legadosNuvem = new Map(); // `${md5}:${bytes}` -> path (só objetos registrados em leituras_detalhes)
       try {
         hashesNuvem = new Map();
+        const registradosSemHash = new Set();
         for (const url of await consultarNuvem()) {
           const path = caminhoStorageDaUrl(url);
-          const m = path && path.match(HASH_NO_CAMINHO);
+          if (!path) continue;
+          const m = path.match(HASH_NO_CAMINHO);
           if (m) hashesNuvem.set(m[1].toLowerCase(), path);
+          else registradosSemHash.add(path);
+        }
+        if (md5 && registradosSemHash.size > 0) {
+          for (const obj of await listarObjetosLegados()) {
+            const md5Obj = String(obj?.md5 || '').replace(/"/g, '').toLowerCase();
+            const bytesObj = Number(obj?.size);
+            if (!registradosSemHash.has(obj?.path) || !/^[0-9a-f]{32}$/.test(md5Obj) || !Number.isFinite(bytesObj)) continue;
+            legadosNuvem.set(`${md5Obj}:${bytesObj}`, obj.path);
+          }
         }
       } catch (e) {
         nuvemIndisponivel = true;
@@ -176,7 +207,11 @@ export const criarLimpezaFotos = ({
         const comCopia = [];
         for (const f of antigosLivres) {
           const h = await hashDe(f);
-          if (hashesNuvem.has(h)) comCopia.push({ f, remoto: hashesNuvem.get(h), h });
+          if (hashesNuvem.has(h)) { comCopia.push({ f, remoto: hashesNuvem.get(h), h }); continue; }
+          if (legadosNuvem.size > 0) {
+            const remotoLegado = legadosNuvem.get(`${await md5De(f)}:${f.bytes}`);
+            if (remotoLegado) comCopia.push({ f, remoto: remotoLegado, h });
+          }
         }
         let existentes = new Set();
         try {
@@ -223,6 +258,7 @@ export const criarLimpezaFotos = ({
       candidatos,
       bytesLiberaveis: candidatos.reduce((s, c) => s + c.bytes, 0),
       porMotivo: { nuvem: resumo('nuvem'), duplicada: resumo('duplicada') },
+      antigasNoAparelho: antigos.length,
       protegidas,
       nuvemIndisponivel,
     };

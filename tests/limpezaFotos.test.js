@@ -194,3 +194,32 @@ test('usa chaves() da conta ativa (armazenamentoOffline) para proteger o ciclo',
   assert.equal(a.candidatos.length, 0);
   assert.equal(a.protegidas, 1);
 });
+
+test('foto antiga sem hash no caminho é confirmada por tamanho + MD5 do Storage', async () => {
+  const { createHash } = await import('node:crypto');
+  const { md5DeBytes } = await import('../src/services/md5.js');
+  const { bytesDeBase64 } = await import('../src/services/limpezaFotosCore.js');
+  const conteudo = 'foto de outubro';
+  const md5Real = createHash('md5').update(conteudo).digest('hex');
+  const caminho = 'leituras/7a31c4fb-2cb8-4f6e-b4a2-92896178a273_Apto101_AGUA.jpg';
+  const montarLegado = (objetos) => {
+    const fs = criarFs({ [`Backups/Classic_2026_10_${UUID}/Apto101_AGUA.jpg`]: b64(conteudo) });
+    return criarLimpezaFotos({
+      arquivos: fs, directory: 'DATA', storage: criarStorage(), chavesFilas: ['fila_sync_auto'],
+      consultarNuvem: async () => [`https://x.supabase.co/storage/v1/object/public/fotos_leituras/${caminho}`],
+      confirmarStorage: async (paths) => new Set(paths),
+      listarObjetosLegados: async () => objetos,
+      md5: (base64) => md5DeBytes(bytesDeBase64(base64)),
+      agora: () => AGORA,
+    });
+  };
+  const ok = await montarLegado([{ path: caminho, size: Buffer.byteLength(conteudo), md5: `"${md5Real}"` }]).analisar();
+  assert.equal(ok.candidatos.length, 1);
+  assert.equal(ok.candidatos[0].remoto, caminho);
+  // MD5 diferente, tamanho diferente ou objeto não registrado em leituras_detalhes: fica.
+  assert.equal((await montarLegado([{ path: caminho, size: Buffer.byteLength(conteudo), md5: `"${'0'.repeat(32)}"` }]).analisar()).candidatos.length, 0);
+  assert.equal((await montarLegado([{ path: caminho, size: 1, md5: `"${md5Real}"` }]).analisar()).candidatos.length, 0);
+  const naoRegistrado = await montarLegado([{ path: 'leituras/outro.jpg', size: Buffer.byteLength(conteudo), md5: `"${md5Real}"` }]).analisar();
+  assert.equal(naoRegistrado.candidatos.length, 0);
+  assert.equal(naoRegistrado.antigasNoAparelho, 1);
+});
