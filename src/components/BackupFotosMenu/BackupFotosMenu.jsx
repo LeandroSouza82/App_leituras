@@ -5,7 +5,7 @@ import React, { useState, useEffect } from 'react';
 import { Filesystem, Directory } from '../../services/arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
-import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload, HardDrive } from 'lucide-react';
+import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload, HardDrive, Droplet, Flame, Zap, Images } from 'lucide-react';
 import { buscarCondominios } from '../../services/condominioService';
 import { supabase } from '../../services/supabase';
 import { filesystemService } from '../../services/filesystemService';
@@ -15,7 +15,7 @@ import { limpezaFotosService } from '../../services/limpezaFotosService.js';
 import { formatarBytes } from '../../services/limpezaFotosCore.js';
 import {
   interpretarPastaLote, resolverNomeCondominio, normalizarMtime, agruparFotosPorMes,
-  ordenarLotes, filtrarLotes, rotuloMesCurto, formatarDataFoto, formatarDataHora, unidadeDoArquivo
+  ordenarLotes, filtrarLotes, rotuloMesCurto, formatarDataFoto, formatarDataHora, unidadeDoArquivo, gruposDoLote, contarServicos, plural
 } from '../../utils/lotesOfflineUtils.js';
 import './BackupFotosMenu.css';
 
@@ -794,14 +794,35 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                             <span className="condo-meta">
                               {condo.arquivo && <span className="badge-mes">{rotuloMesCurto(condo.mesArquivado)}</span>}
                               {condo.arquivo ? 'Arquivado na virada' : `Última foto: ${formatarDataHora(condo.ultimaFoto)}`}
-                              {condo.pendentes > 0 && <span className="badge-pendente">{condo.pendentes} pendente(s)</span>}
                             </span>
+                            {(() => {
+                              const servicos = contarServicos(condo.arquivos);
+                              return (
+                                <span className="lote-stats">
+                                  <span className="lote-stat lote-stat-total">
+                                    <Images size={13} /> {plural(condo.arquivos.length, 'foto', 'fotos')}
+                                  </span>
+                                  {condo.bytes > 0 && (
+                                    <span className="lote-stat"><HardDrive size={13} /> {formatarBytes(condo.bytes)}</span>
+                                  )}
+                                  {servicos.agua > 0 && (
+                                    <span className="lote-stat lote-stat-agua" title="Fotos de água"><Droplet size={13} /> {servicos.agua}</span>
+                                  )}
+                                  {servicos.gas > 0 && (
+                                    <span className="lote-stat lote-stat-gas" title="Fotos de gás"><Flame size={13} /> {servicos.gas}</span>
+                                  )}
+                                  {servicos.energia > 0 && (
+                                    <span className="lote-stat lote-stat-energia" title="Fotos de energia"><Zap size={13} /> {servicos.energia}</span>
+                                  )}
+                                  {condo.pendentes > 0 && (
+                                    <span className="lote-stat lote-stat-pendente"><Clock size={13} /> {plural(condo.pendentes, 'pendente', 'pendentes')}</span>
+                                  )}
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
                         <div className="backup-item-actions">
-                          <span className="backup-item-count">
-                            {condo.arquivos.length} foto(s)
-                          </span>
                           <button 
                             className="btn-delete-batch" 
                             onClick={(e) => handleExcluirLoteClick(e, condo)}
@@ -820,7 +841,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                             height: '240px', overflowY: 'scroll', WebkitOverflowScrolling: 'touch', paddingRight: '6px',
                             marginBottom: '16px' 
                           }}>
-                            {agruparFotosPorMes(condo.arquivos).map(grupo => (
+                            {gruposDoLote(condo).map(grupo => (
                               <React.Fragment key={grupo.chave}>
                               <div className="foto-grupo-mes" style={{ gridColumn: '1 / -1' }}>
                                 {grupo.rotulo} · {grupo.fotos.length} foto(s)
@@ -844,7 +865,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                                   {arq.isPending ? <Clock size={12} color="#f59e0b" title="Pendente (só no celular)" /> : <Cloud size={12} color="#10b981" title="Sincronizado" />}
                                 </div>
                                 <span style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.6)', color: 'white', fontSize: '10px', lineHeight: 1.15, textAlign: 'center', padding: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {unidadeDoArquivo(arq.name)}{arq.mtime ? ` · ${formatarDataFoto(arq.mtime)}` : ''}
+                                  {unidadeDoArquivo(arq.name)}{!condo.arquivo && arq.mtime ? ` · ${formatarDataFoto(arq.mtime)}` : ''}
                                 </span>
                               </div>
                               ))}

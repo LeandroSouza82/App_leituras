@@ -483,3 +483,18 @@
 
 /* Mensagem do "Liberar espaço" usa quebras de linha */
 .modal-destrutiva-mensagem { white-space: pre-line; }
+
+/* ===== Card do lote: estatísticas ===== */
+.backup-item-header .backup-item-title { flex: 1; min-width: 0; }
+.condo-name-block { flex: 1; }
+.condo-name-block .condo-name { font-size: 1.05rem; color: #0f172a; }
+.condo-meta { white-space: nowrap; }
+.lote-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lote-stat { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #475569; font-size: 12px; font-weight: 500; line-height: 18px; white-space: nowrap; }
+.lote-stat svg { flex-shrink: 0; }
+.lote-stat-total { background: #e2e8f0; color: #1e293b; font-weight: 600; }
+.lote-stat-agua { background: #e0f2fe; color: #0369a1; }
+.lote-stat-gas { background: #ffedd5; color: #c2410c; }
+.lote-stat-energia { background: #fef9c3; color: #a16207; }
+.lote-stat-pendente { background: #fef3c7; color: #92400e; font-weight: 600; }
+.backup-item-header .backup-item-actions { flex-shrink: 0; margin-left: 8px; }

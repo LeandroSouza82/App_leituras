@@ -13,7 +13,7 @@
 export const PASTA_BACKUPS = 'Backups';
 export const CHAVE_ULTIMA_LIMPEZA = 'limpeza_fotos_ultima';
 const INTERVALO_AUTOMATICO = 24 * 60 * 60 * 1000;
-const ARQUIVO_CICLO = /^(.+)_(\d{4})_(0[1-9]|1[0-2])_[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{12}$/i;
+const ARQUIVO_CICLO = /^(.+)_(\d{4})[-_](0[1-9]|1[0-2])_[0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12}$/i;
 const HASH_NO_CAMINHO = /_([0-9a-f]{64})_/i;
 
 const sanitizar = (nome) => String(nome || '').replace(/[^a-z0-9]/gi, '_');

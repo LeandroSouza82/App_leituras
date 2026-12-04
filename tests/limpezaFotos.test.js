@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { criarLimpezaFotos, sha256DeBase64, mesAnteriorDe } from '../src/services/limpezaFotosCore.js';
 
-const UUID = '3f2a9c1e_4b5d_4c6e_9f00_1a2b3c4d5e6f';
+// Formato real da virada: mês e uuid com hífen (só o nome passa por sanitizeName).
+const UUID = '3f2a9c1e-4b5d-4c6e-9f00-1a2b3c4d5e6f';
 const b64 = (txt) => Buffer.from(txt).toString('base64');
 
 const criarFs = (arquivosIniciais) => {
@@ -77,20 +78,20 @@ test('mês anterior', () => {
 test('apaga arquivo de mês antigo confirmado na nuvem; mantém o mês passado', async () => {
   const { svc, fs } = await montar({
     arquivos: {
-      [`Backups/Classic_2026_10_${UUID}/Apto101_AGUA.jpg`]: b64('out'),
-      [`Backups/Classic_2026_11_${UUID}/Apto101_AGUA.jpg`]: b64('nov'),
+      [`Backups/Classic_2026-10_${UUID}/Apto101_AGUA.jpg`]: b64('out'),
+      [`Backups/Classic_2026-11_${UUID}/Apto101_AGUA.jpg`]: b64('nov'),
     },
     nuvem: [await urlDe('out'), await urlDe('nov')],
   });
   const a = await svc.analisar();
-  assert.deepEqual(a.candidatos.map(c => c.path), [`Backups/Classic_2026_10_${UUID}/Apto101_AGUA.jpg`]);
+  assert.deepEqual(a.candidatos.map(c => c.path), [`Backups/Classic_2026-10_${UUID}/Apto101_AGUA.jpg`]);
   const r = await svc.liberar(a.candidatos);
   assert.equal(r.apagadas, 1);
-  assert.ok(fs.fs.has(`Backups/Classic_2026_11_${UUID}/Apto101_AGUA.jpg`));
+  assert.ok(fs.fs.has(`Backups/Classic_2026-11_${UUID}/Apto101_AGUA.jpg`));
 });
 
 test('não apaga se o conteúdo não está na nuvem, ou o Storage não confirma', async () => {
-  const arquivos = { [`Backups/Classic_2026_09_${UUID}/Apto101_AGUA.jpg`]: b64('set') };
+  const arquivos = { [`Backups/Classic_2026-09_${UUID}/Apto101_AGUA.jpg`]: b64('set') };
   let { svc } = await montar({ arquivos, nuvem: [await urlDe('outro conteudo')] });
   assert.equal((await svc.analisar()).candidatos.length, 0);
   ({ svc } = await montar({ arquivos, nuvem: [await urlDe('set')], storageExiste: [] }));
@@ -99,7 +100,7 @@ test('não apaga se o conteúdo não está na nuvem, ou o Storage não confirma'
 
 test('sem internet: nada é apagado e a automática não marca como feita', async () => {
   const { svc, storage } = await montar({
-    arquivos: { [`Backups/Classic_2026_09_${UUID}/Apto101_AGUA.jpg`]: b64('set') },
+    arquivos: { [`Backups/Classic_2026-09_${UUID}/Apto101_AGUA.jpg`]: b64('set') },
     nuvemFalha: true,
   });
   const a = await svc.analisar();
@@ -114,7 +115,7 @@ test('foto na fila pendente nunca sai, mesmo arquivada e na nuvem', async () => 
     fila_sync_auto: JSON.stringify([{ condominio_nome: 'Classic', fileName: 'Apto101_AGUA.jpg', photoPath: 'Backups/Classic/Apto101_AGUA.jpg' }]),
   });
   const { svc } = await montar({
-    arquivos: { [`Backups/Classic_2026_09_${UUID}/Apto101_AGUA.jpg`]: b64('set') },
+    arquivos: { [`Backups/Classic_2026-09_${UUID}/Apto101_AGUA.jpg`]: b64('set') },
     storage,
     nuvem: [await urlDe('set')],
   });
@@ -125,7 +126,7 @@ test('foto na fila pendente nunca sai, mesmo arquivada e na nuvem', async () => 
 
 test('fila ilegível aborta a limpeza', async () => {
   const { svc } = await montar({
-    arquivos: { [`Backups/Classic_2026_09_${UUID}/Apto101_AGUA.jpg`]: b64('set') },
+    arquivos: { [`Backups/Classic_2026-09_${UUID}/Apto101_AGUA.jpg`]: b64('set') },
     storage: criarStorage({ fila_sync_auto: '{quebrado' }),
     nuvem: [await urlDe('set')],
   });
@@ -139,9 +140,9 @@ test('duplicada da virada sai do lote atual; foto do ciclo ativo fica', async ()
       'Backups/Classic/Apto101_AGUA.jpg': b64('nov101'),
       'Backups/Classic/Apto102_AGUA.jpg': b64('nov102'),
       'Backups/Classic/Apto103_AGUA.jpg': b64('dez103'),
-      [`Backups/Classic_2026_11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
-      [`Backups/Classic_2026_11_${UUID}/Apto102_AGUA.jpg`]: b64('nov102'),
-      [`Backups/Classic_2026_11_${UUID}/Apto103_AGUA.jpg`]: b64('nov103'),
+      [`Backups/Classic_2026-11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
+      [`Backups/Classic_2026-11_${UUID}/Apto102_AGUA.jpg`]: b64('nov102'),
+      [`Backups/Classic_2026-11_${UUID}/Apto103_AGUA.jpg`]: b64('nov103'),
     },
     storage,
   });
@@ -149,14 +150,14 @@ test('duplicada da virada sai do lote atual; foto do ciclo ativo fica', async ()
   assert.deepEqual(a.candidatos.map(c => [c.path, c.motivo]), [['Backups/Classic/Apto101_AGUA.jpg', 'duplicada']]);
   await svc.liberar(a.candidatos);
   assert.ok(!fs.fs.has('Backups/Classic/Apto101_AGUA.jpg'));
-  assert.ok(fs.fs.has(`Backups/Classic_2026_11_${UUID}/Apto101_AGUA.jpg`));
+  assert.ok(fs.fs.has(`Backups/Classic_2026-11_${UUID}/Apto101_AGUA.jpg`));
 });
 
 test('se a foto foi substituída entre a análise e a confirmação, ela fica', async () => {
   const { svc, fs } = await montar({
     arquivos: {
       'Backups/Classic/Apto101_AGUA.jpg': b64('nov101'),
-      [`Backups/Classic_2026_11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
+      [`Backups/Classic_2026-11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
     },
   });
   const a = await svc.analisar();
@@ -170,7 +171,7 @@ test('automática roda no máximo 1x por dia e não mexe em duplicadas', async (
   const { svc, storage, fs } = await montar({
     arquivos: {
       'Backups/Classic/Apto101_AGUA.jpg': b64('nov101'),
-      [`Backups/Classic_2026_11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
+      [`Backups/Classic_2026-11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
     },
   });
   const r = await svc.limpezaAutomatica();
@@ -186,7 +187,7 @@ test('usa chaves() da conta ativa (armazenamentoOffline) para proteger o ciclo',
   const { svc } = await montar({
     arquivos: {
       'Backups/Classic/Apto101_AGUA.jpg': b64('nov101'),
-      [`Backups/Classic_2026_11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
+      [`Backups/Classic_2026-11_${UUID}/Apto101_AGUA.jpg`]: b64('nov101'),
     },
     storage: porConta,
   });
@@ -203,7 +204,7 @@ test('foto antiga sem hash no caminho é confirmada por tamanho + MD5 do Storage
   const md5Real = createHash('md5').update(conteudo).digest('hex');
   const caminho = 'leituras/7a31c4fb-2cb8-4f6e-b4a2-92896178a273_Apto101_AGUA.jpg';
   const montarLegado = (objetos) => {
-    const fs = criarFs({ [`Backups/Classic_2026_10_${UUID}/Apto101_AGUA.jpg`]: b64(conteudo) });
+    const fs = criarFs({ [`Backups/Classic_2026-10_${UUID}/Apto101_AGUA.jpg`]: b64(conteudo) });
     return criarLimpezaFotos({
       arquivos: fs, directory: 'DATA', storage: criarStorage(), chavesFilas: ['fila_sync_auto'],
       consultarNuvem: async () => [`https://x.supabase.co/storage/v1/object/public/fotos_leituras/${caminho}`],

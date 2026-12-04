@@ -2,12 +2,13 @@
 //
 // Pastas em Directory.Data/Backups:
 //   <Nome>                      -> lote atual (Apto<unidade>_<SERVICO>.jpg, sobrescrito a cada mês)
-//   <Nome>_<AAAA>_<MM>_<uuid>   -> arquivo criado na virada mensal (cicloMensalService.criarArquivoCiclo)
+//   <Nome>_<AAAA-MM>_<uuid>     -> arquivo criado na virada mensal (cicloMensalService.criarArquivoCiclo).
+//                                  Só o nome passa por sanitizeName: mês e uuid mantêm os hífens.
 
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
-const ARQUIVO_CICLO = /^(.+)_(\d{4})_(0[1-9]|1[0-2])_[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{12}$/i;
+const ARQUIVO_CICLO = /^(.+)_(\d{4})[-_](0[1-9]|1[0-2])_[0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12}$/i;
 
 export const sanitizarNomePasta = (nome) => String(nome || '').replace(/[^a-z0-9]/gi, '_');
 
@@ -100,3 +101,23 @@ export const filtrarLotes = (lotes, busca) => {
   if (!termo) return lotes;
   return lotes.filter(l => semAcento(l.nome).includes(termo));
 };
+
+/**
+ * Grupos de fotos de um lote. Lote arquivado na virada: um grupo só, pelo mês do ciclo,
+ * porque a data do arquivo é a da cópia (ex.: todas "01/11 04:14"), não a da foto.
+ */
+export const gruposDoLote = (lote) => (lote?.arquivo && lote.mesArquivado
+  ? [{ chave: lote.mesArquivado, rotulo: `${rotuloMesLongo(lote.mesArquivado)} (arquivado)`, fotos: lote.arquivos || [] }]
+  : agruparFotosPorMes(lote?.arquivos || []));
+
+/** Conta fotos por serviço a partir do nome ("Apto101_AGUA.jpg", "3_Apto202_GAS.jpg"). */
+export const contarServicos = (arquivos = []) => {
+  const total = { agua: 0, gas: 0, energia: 0 };
+  for (const arq of arquivos) {
+    const m = String(arq?.name || '').match(/_(AGUA|GAS|ENERGIA)\.(jpe?g|png)$/i);
+    if (m) total[m[1].toLowerCase()]++;
+  }
+  return total;
+};
+
+export const plural = (n, singular, pluralTexto) => `${n} ${n === 1 ? singular : pluralTexto}`;
