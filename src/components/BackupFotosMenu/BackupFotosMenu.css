@@ -462,3 +462,24 @@
 .btn-share-whatsapp:hover {
   background-color: #22c55e;
 }
+
+/* ===== Lotes offline: datas, busca e arquivos da virada ===== */
+.offline-search { margin: 0 0 12px; }
+.condo-name-block { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.condo-name-block .condo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.condo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: #64748b; font-weight: 400; }
+.badge-mes { background: #e0e7ff; color: #3730a3; border-radius: 999px; padding: 1px 8px; font-weight: 600; text-transform: capitalize; }
+.badge-pendente { background: #fef3c7; color: #92400e; border-radius: 999px; padding: 1px 8px; font-weight: 600; }
+.backup-section-title { margin: 18px 4px 8px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #94a3b8; }
+.backup-item.is-archive { opacity: .92; }
+.backup-item.is-archive .condo-name { color: #475569; }
+.foto-grupo-mes { font-size: 12px; font-weight: 700; color: #334155; padding: 6px 0 2px; border-bottom: 1px solid #e2e8f0; margin-bottom: 2px; }
+
+/* ===== Painel de espaço ===== */
+.espaco-painel { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; }
+.espaco-info { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #334155; min-width: 0; }
+.btn-liberar-espaco { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; border: none; border-radius: 8px; padding: 8px 12px; background: #0f766e; color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn-liberar-espaco:disabled { opacity: .6; cursor: default; }
+
+/* Mensagem do "Liberar espaço" usa quebras de linha */
+.modal-destrutiva-mensagem { white-space: pre-line; }

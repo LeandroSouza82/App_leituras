@@ -40,6 +40,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { logoutGoogleNativo } from './services/googleAuthService';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { restaurarDadosParaUsoOffline } from './services/restauracaoOfflineService';
+import { executarLimpezaAutomatica } from './services/limpezaFotosService.js';
 import { prepararContaOffline, encerrarContaOffline } from './services/offlineQueueStorage';
 
 const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationActionHandled, abrirLeituras }) => {
@@ -264,6 +265,13 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
       }
     };
   }, [isOnline, showToast, userId]);
+
+  // Limpeza de fotos antigas já confirmadas na nuvem (no máximo 1x/24h, só online).
+  useEffect(() => {
+    if (!isOnline || !userId) return;
+    const timer = setTimeout(() => { executarLimpezaAutomatica(); }, 60000);
+    return () => clearTimeout(timer);
+  }, [isOnline, userId]);
 
   useEffect(() => {
     const temPendencias = totalPendentes > 0;

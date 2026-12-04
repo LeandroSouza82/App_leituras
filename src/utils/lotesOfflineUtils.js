@@ -1,0 +1,102 @@
+// Helpers puros do menu "Lotes Offline" (sem Capacitor/React, testáveis com node --test).
+//
+// Pastas em Directory.Data/Backups:
+//   <Nome>                      -> lote atual (Apto<unidade>_<SERVICO>.jpg, sobrescrito a cada mês)
+//   <Nome>_<AAAA>_<MM>_<uuid>   -> arquivo criado na virada mensal (cicloMensalService.criarArquivoCiclo)
+
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const MESES_LONGOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+const ARQUIVO_CICLO = /^(.+)_(\d{4})_(0[1-9]|1[0-2])_[0-9a-f]{8}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{4}_[0-9a-f]{12}$/i;
+
+export const sanitizarNomePasta = (nome) => String(nome || '').replace(/[^a-z0-9]/gi, '_');
+
+/** Separa o nome da pasta em base + mês arquivado (quando é pasta da virada mensal). */
+export const interpretarPastaLote = (nomePasta) => {
+  const match = String(nomePasta).match(ARQUIVO_CICLO);
+  if (!match) return { base: nomePasta, arquivo: false, mesArquivado: null };
+  return { base: match[1], arquivo: true, mesArquivado: `${match[2]}-${match[3]}` };
+};
+
+/** Resolve o nome real do condomínio a partir da pasta (acentos viram "_" no disco). */
+export const resolverNomeCondominio = (base, condominios = []) => {
+  const encontrado = condominios.find(c => c?.nome && sanitizarNomePasta(c.nome) === base);
+  return encontrado ? encontrado.nome : String(base).replace(/_+/g, ' ').trim();
+};
+
+export const normalizarMtime = (valor) => {
+  const n = Number(valor);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n < 1e12 ? n * 1000 : n; // alguns plugins retornam segundos
+};
+
+export const chaveMes = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+export const rotuloMesCurto = (chave) => {
+  const [ano, mes] = String(chave).split('-');
+  return `${MESES[Number(mes) - 1]}/${ano}`;
+};
+
+export const rotuloMesLongo = (chave) => {
+  const [ano, mes] = String(chave).split('-');
+  return `${MESES_LONGOS[Number(mes) - 1]} de ${ano}`;
+};
+
+export const formatarDataFoto = (ms) => {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+export const formatarDataHora = (ms, agora = Date.now()) => {
+  if (!ms) return 'sem data';
+  const d = new Date(ms);
+  const hoje = new Date(agora);
+  const ontem = new Date(agora - 86400000);
+  const hora = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const mesmoDia = (a, b) => a.toDateString() === b.toDateString();
+  if (mesmoDia(d, hoje)) return `hoje, ${hora}`;
+  if (mesmoDia(d, ontem)) return `ontem, ${hora}`;
+  return `${formatarDataFoto(ms)}/${d.getFullYear()}, ${hora}`;
+};
+
+/** Nome curto da unidade para a miniatura: "Apto101_AGUA.jpg" -> "101". */
+export const unidadeDoArquivo = (nome) => String(nome).replace(/^\d+_(?=Apto)/, '').split('_')[0].replace(/^Apto/, '');
+
+/** Agrupa as fotos de um lote por mês (mais recente primeiro). */
+export const agruparFotosPorMes = (arquivos) => {
+  const grupos = new Map();
+  for (const arq of arquivos) {
+    const chave = arq.mtime ? chaveMes(arq.mtime) : 'sem-data';
+    if (!grupos.has(chave)) grupos.set(chave, []);
+    grupos.get(chave).push(arq);
+  }
+  return [...grupos.entries()]
+    .sort(([a], [b]) => (a === 'sem-data' ? 1 : b === 'sem-data' ? -1 : b.localeCompare(a)))
+    .map(([chave, fotos]) => ({
+      chave,
+      rotulo: chave === 'sem-data' ? 'Sem data' : rotuloMesLongo(chave),
+      fotos: [...fotos].sort((x, y) => (y.mtime || 0) - (x.mtime || 0)),
+    }));
+};
+
+/** Lotes atuais primeiro (foto mais recente no topo); depois os arquivos da virada (mês mais recente no topo). */
+export const ordenarLotes = (lotes) => [...lotes].sort((a, b) => {
+  if (a.arquivo !== b.arquivo) return a.arquivo ? 1 : -1;
+  if (a.arquivo) {
+    const porMes = String(b.mesArquivado).localeCompare(String(a.mesArquivado));
+    if (porMes) return porMes;
+  }
+  const porData = (b.ultimaFoto || 0) - (a.ultimaFoto || 0);
+  return porData || String(a.nome).localeCompare(String(b.nome), 'pt-BR');
+});
+
+const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export const filtrarLotes = (lotes, busca) => {
+  const termo = semAcento(busca).trim();
+  if (!termo) return lotes;
+  return lotes.filter(l => semAcento(l.nome).includes(termo));
+};
