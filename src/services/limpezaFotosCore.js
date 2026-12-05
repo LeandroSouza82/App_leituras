@@ -143,28 +143,41 @@ export const criarLimpezaFotos = ({
     return fotos;
   };
 
+  // Só os resumos (hex) ficam em cache. O conteúdo da foto é lido, resumido e descartado
+  // na hora: guardar o base64 de milhares de fotos esgotava a memória do WebView.
   const cacheHash = new Map();
   const cacheMd5 = new Map();
-  const cacheDados = new Map();
-  const dadosDe = async (foto) => {
-    if (!cacheDados.has(foto.path)) {
-      const { data } = await arquivos.readFile({ path: foto.path, directory });
-      cacheDados.set(foto.path, data);
+  const resumir = async (foto, { comMd5 = false } = {}) => {
+    const precisaSha = !cacheHash.has(foto.path);
+    const precisaMd5 = comMd5 && md5 && !cacheMd5.has(foto.path);
+    if (precisaSha || precisaMd5) {
+      let { data } = await arquivos.readFile({ path: foto.path, directory });
+      if (precisaSha) cacheHash.set(foto.path, await hash(data));
+      if (precisaMd5) cacheMd5.set(foto.path, md5(data));
+      data = null;
     }
-    return cacheDados.get(foto.path);
+    return { sha: cacheHash.get(foto.path), md5: cacheMd5.get(foto.path) };
   };
-  const hashDe = async (foto) => {
-    if (!cacheHash.has(foto.path)) cacheHash.set(foto.path, await hash(await dadosDe(foto)));
-    return cacheHash.get(foto.path);
-  };
-  const md5De = async (foto) => {
-    if (!cacheMd5.has(foto.path)) cacheMd5.set(foto.path, md5(await dadosDe(foto)));
-    return cacheMd5.get(foto.path);
+  const hashDe = async (foto) => (await resumir(foto)).sha;
+
+  // Devolve o controle à tela de tempos em tempos e informa o progresso.
+  let progresso = null;
+  let feitas = 0;
+  let total = 0;
+  const passo = async () => {
+    feitas++;
+    if (feitas % 10 === 0 || feitas === total) {
+      try { progresso?.({ feitas, total }); } catch {}
+      await new Promise(r => setTimeout(r, 0));
+    }
   };
 
-  const analisar = async ({ incluirDuplicadas = true, usarNuvem = true } = {}) => {
+  const analisar = async ({ incluirDuplicadas = true, usarNuvem = true, onProgresso = null } = {}) => {
     cacheHash.clear();
     cacheMd5.clear();
+    progresso = onProgresso;
+    feitas = 0;
+    total = 0;
     const fotos = await listarFotos();
     const protegida = montarProtecao(storage, chavesFilas);
     const mesLimite = mesAnteriorDe(agora());
@@ -205,13 +218,16 @@ export const criarLimpezaFotos = ({
       }
       if (hashesNuvem) {
         const comCopia = [];
+        total += antigosLivres.length;
         for (const f of antigosLivres) {
-          const h = await hashDe(f);
-          if (hashesNuvem.has(h)) { comCopia.push({ f, remoto: hashesNuvem.get(h), h }); continue; }
-          if (legadosNuvem.size > 0) {
-            const remotoLegado = legadosNuvem.get(`${await md5De(f)}:${f.bytes}`);
+          // Uma leitura só por foto: SHA-256 e, se houver fotos antigas na nuvem, MD5 junto.
+          const { sha: h, md5: m } = await resumir(f, { comMd5: legadosNuvem.size > 0 });
+          if (hashesNuvem.has(h)) comCopia.push({ f, remoto: hashesNuvem.get(h), h });
+          else if (m) {
+            const remotoLegado = legadosNuvem.get(`${m}:${f.bytes}`);
             if (remotoLegado) comCopia.push({ f, remoto: remotoLegado, h });
           }
+          await passo();
         }
         let existentes = new Set();
         try {
@@ -233,11 +249,16 @@ export const criarLimpezaFotos = ({
         arquivadasPorBase.get(f.base).push(f);
       }
       const jaCandidata = new Set(candidatos.map(c => c.path));
+      const pares = [];
       for (const f of fotos.filter(x => !x.arquivo)) {
         const copias = (arquivadasPorBase.get(f.base) || [])
           .filter(a => !jaCandidata.has(a.path) && a.bytes === f.bytes && a.nome.replace(/^\d+_(?=Apto)/, '') === f.nome);
         if (copias.length === 0) continue;
         if (protegida(f)) { protegidas++; continue; }
+        pares.push({ f, copias });
+      }
+      total += pares.length;
+      for (const { f, copias } of pares) {
         const h = await hashDe(f);
         for (const copia of copias) {
           if (await hashDe(copia) === h) {
@@ -245,6 +266,7 @@ export const criarLimpezaFotos = ({
             break;
           }
         }
+        await passo();
       }
     }
 
@@ -265,11 +287,17 @@ export const criarLimpezaFotos = ({
   };
 
   /** Revalida cada foto no momento de apagar; qualquer mudança faz a foto ficar. */
-  const liberar = async (candidatos) => {
+  const liberar = async (candidatos, { onProgresso = null } = {}) => {
     const protegida = montarProtecao(storage, chavesFilas);
     let apagadas = 0, bytes = 0, ignoradas = 0;
     const pastasTocadas = new Set();
+    let n = 0;
     for (const c of candidatos) {
+      n++;
+      if (n % 10 === 0 || n === candidatos.length) {
+        try { onProgresso?.({ feitas: n, total: candidatos.length }); } catch {}
+        await new Promise(r => setTimeout(r, 0));
+      }
       try {
         if (protegida(c)) { ignoradas++; continue; }
         const info = await arquivos.stat({ path: c.path, directory });

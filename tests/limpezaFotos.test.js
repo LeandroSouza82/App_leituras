@@ -224,3 +224,26 @@ test('foto antiga sem hash no caminho é confirmada por tamanho + MD5 do Storage
   assert.equal(naoRegistrado.candidatos.length, 0);
   assert.equal(naoRegistrado.antigasNoAparelho, 1);
 });
+
+test('lê cada foto uma vez só (SHA + MD5 juntos) e informa o progresso', async () => {
+  const { md5DeBytes } = await import('../src/services/md5.js');
+  const { bytesDeBase64 } = await import('../src/services/limpezaFotosCore.js');
+  const arquivos = {};
+  for (let i = 1; i <= 25; i++) arquivos[`Backups/Classic_2026-09_${UUID}/Apto${i}_AGUA.jpg`] = b64(`foto ${i}`);
+  const fs = criarFs(arquivos);
+  let leituras = 0;
+  const readFileOriginal = fs.readFile;
+  fs.readFile = async (args) => { leituras++; return readFileOriginal(args); };
+  const progresso = [];
+  const svc = criarLimpezaFotos({
+    arquivos: fs, directory: 'DATA', storage: criarStorage(), chavesFilas: ['fila_sync_auto'],
+    consultarNuvem: async () => ['https://x/fotos_leituras/leituras/sem-hash.jpg'],
+    confirmarStorage: async (paths) => new Set(paths),
+    listarObjetosLegados: async () => [{ path: 'leituras/sem-hash.jpg', size: 1, md5: `"${'a'.repeat(32)}"` }],
+    md5: (base64) => md5DeBytes(bytesDeBase64(base64)),
+    agora: () => AGORA,
+  });
+  await svc.analisar({ onProgresso: (p) => progresso.push(p) });
+  assert.equal(leituras, 25);
+  assert.deepEqual(progresso.at(-1), { feitas: 25, total: 25 });
+});

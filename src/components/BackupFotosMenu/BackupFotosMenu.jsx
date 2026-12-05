@@ -84,6 +84,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
   const [fotoAmpliada, setFotoAmpliada] = useState(null);
   const [buscaOffline, setBuscaOffline] = useState('');
   const [analisandoEspaco, setAnalisandoEspaco] = useState(false);
+  const [progressoEspaco, setProgressoEspaco] = useState(null);
   const [analiseEspaco, setAnaliseEspaco] = useState(null);
 
   // ================= Online State =================
@@ -449,7 +450,10 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     if (analisandoEspaco) return;
     setAnalisandoEspaco(true);
     try {
-      const analise = await limpezaFotosService.analisar();
+      setProgressoEspaco({ etapa: 'Verificando', feitas: 0, total: 0 });
+      const analise = await limpezaFotosService.analisar({
+        onProgresso: ({ feitas, total }) => setProgressoEspaco({ etapa: 'Verificando', feitas, total }),
+      });
       if (analise.candidatos.length === 0) {
         const motivo = analise.nuvemIndisponivel
           ? 'Sem conexão com a nuvem agora. Nada foi apagado; tente de novo com internet.'
@@ -464,6 +468,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
       await customAlert('Não foi possível analisar o espaço. Nada foi apagado. ' +(err?.message || ''), 'Liberar espaço');
     } finally {
       setAnalisandoEspaco(false);
+      setProgressoEspaco(null);
     }
   };
 
@@ -473,7 +478,10 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     if (!analise) return;
     setAnalisandoEspaco(true);
     try {
-      const r = await limpezaFotosService.liberar(analise.candidatos);
+      setProgressoEspaco({ etapa: 'Apagando', feitas: 0, total: analise.candidatos.length });
+      const r = await limpezaFotosService.liberar(analise.candidatos, {
+        onProgresso: ({ feitas, total }) => setProgressoEspaco({ etapa: 'Apagando', feitas, total }),
+      });
       await carregarPastas();
       const extra = r.ignoradas > 0 ? ` ${r.ignoradas} foto(s) mudaram durante o processo e foram mantidas.` : '';
       await customAlert(`${r.apagadas} foto(s) removidas do aparelho, ${formatarBytes(r.bytes)} liberados.${extra}`, 'Liberar espaço');
@@ -481,6 +489,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
       await customAlert('Erro ao liberar espaço: ' + (err?.message || ''), 'Liberar espaço');
     } finally {
       setAnalisandoEspaco(false);
+      setProgressoEspaco(null);
     }
   };
 
@@ -745,7 +754,11 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                   </div>
                   <button type="button" className="btn-liberar-espaco" onClick={handleLiberarEspaco} disabled={analisandoEspaco}>
                     {analisandoEspaco ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
-                    {analisandoEspaco ? 'Verificando...' : 'Liberar espaço'}
+                    {analisandoEspaco
+                      ? (progressoEspaco?.total
+                          ? `${progressoEspaco.etapa} ${progressoEspaco.feitas}/${progressoEspaco.total}`
+                          : `${progressoEspaco?.etapa || 'Verificando'}...`)
+                      : 'Liberar espaço'}
                   </button>
                 </div>
               )}

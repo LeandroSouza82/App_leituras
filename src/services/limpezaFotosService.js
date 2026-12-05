@@ -78,13 +78,16 @@ const nucleo = criarLimpezaFotos({
   md5: (base64) => md5DeBytes(bytesDeBase64(base64)),
 });
 
+let automaticaEmAndamento = null;
+// O botão espera a limpeza automática terminar, para não ler as mesmas fotos duas vezes ao mesmo tempo.
+const aguardarAutomatica = async () => { if (automaticaEmAndamento) await automaticaEmAndamento.catch(() => null); };
+
 export const limpezaFotosService = {
-  analisar: async (opcoes) => { exigirConta(); return nucleo.analisar(opcoes); },
-  liberar: async (candidatos) => { exigirConta(); return nucleo.liberar(candidatos); },
+  analisar: async (opcoes) => { exigirConta(); await aguardarAutomatica(); return nucleo.analisar(opcoes); },
+  liberar: async (candidatos, opcoes) => { exigirConta(); return nucleo.liberar(candidatos, opcoes); },
   limpezaAutomatica: async () => { exigirConta(); return nucleo.limpezaAutomatica(); },
 };
 
-let automaticaEmAndamento = null;
 export const executarLimpezaAutomatica = () => {
   if (!Capacitor.isNativePlatform()) return Promise.resolve(null);
   if (!automaticaEmAndamento) {
