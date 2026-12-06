@@ -247,3 +247,43 @@ test('lê cada foto uma vez só (SHA + MD5 juntos) e informa o progresso', async
   assert.equal(leituras, 25);
   assert.deepEqual(progresso.at(-1), { feitas: 25, total: 25 });
 });
+
+test('regra uCondo: apaga a cópia do celular 60 dias depois da confirmação, nunca antes', async () => {
+  const fs = criarFs({
+    [`Backups/Solar_da_Pedra_2026-10_${UUID}/Apto101_AGUA.jpg`]: b64('out agua'),
+    [`Backups/Solar_da_Pedra_2026-10_${UUID}/Apto101_GAS.jpg`]: b64('out gas'),
+    [`Backups/Dona_Cacilda_2026-11_${UUID}/AptoAP-101_GAS.jpg`]: b64('nov gas'),
+  });
+  const montar = (envios) => criarLimpezaFotos({
+    arquivos: fs, directory: 'DATA', storage: criarStorage(), chavesFilas: ['fila_sync_auto'],
+    consultarNuvem: async () => [], confirmarStorage: async () => new Set(),
+    consultarEnviosUcondo: async () => envios,
+    agora: () => AGORA,
+  });
+  const dias = (n) => new Date(AGORA - n * 86400000).toISOString();
+  // Água confirmada há 61 dias; Gás há 30 dias; Dona Cacilda sem confirmação.
+  const a = await montar([
+    { condominio_nome: 'Solar da Pedra', servico: 'AGUA', mes: '2026-10', confirmado_em: dias(61) },
+    { condominio_nome: 'Solar da Pedra', servico: 'GAS', mes: '2026-10', confirmado_em: dias(30) },
+  ]).analisar();
+  assert.deepEqual(a.candidatos.map(c => [c.nome, c.motivo]), [['Apto101_AGUA.jpg', 'ucondo']]);
+  assert.equal(a.porMotivo.ucondo.fotos, 1);
+  const r = await montar([]).liberar(a.candidatos);
+  assert.equal(r.apagadas, 1);
+  assert.ok(fs.fs.has(`Backups/Solar_da_Pedra_2026-10_${UUID}/Apto101_GAS.jpg`));
+  assert.ok(fs.fs.has(`Backups/Dona_Cacilda_2026-11_${UUID}/AptoAP-101_GAS.jpg`));
+});
+
+test('regra uCondo: foto pendente fica e sem internet nada sai', async () => {
+  const arquivos = { [`Backups/Selenita_2026-09_${UUID}/AptoAPTO-101_AGUA.jpg`]: b64('set') };
+  const envios = [{ condominio_nome: 'Selenita', servico: 'AGUA', mes: '2026-09', confirmado_em: new Date(AGORA - 90 * 86400000).toISOString() }];
+  const pendente = criarStorage({ fila_sync_auto: JSON.stringify([{ condominio_nome: 'Selenita', fileName: 'AptoAPTO-101_AGUA.jpg' }]) });
+  const svc = (storage, consultar) => criarLimpezaFotos({
+    arquivos: criarFs(arquivos), directory: 'DATA', storage, chavesFilas: ['fila_sync_auto'],
+    consultarNuvem: async () => [], confirmarStorage: async () => new Set(), consultarEnviosUcondo: consultar, agora: () => AGORA,
+  });
+  assert.equal((await svc(pendente, async () => envios).analisar()).candidatos.length, 0);
+  const off = await svc(criarStorage(), async () => { throw new Error('Failed to fetch'); }).analisar();
+  assert.equal(off.candidatos.length, 0);
+  assert.equal(off.nuvemIndisponivel, true);
+});

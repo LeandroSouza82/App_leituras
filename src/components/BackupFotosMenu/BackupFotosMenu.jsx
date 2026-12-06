@@ -5,7 +5,7 @@ import React, { useState, useEffect } from 'react';
 import { Filesystem, Directory } from '../../services/arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
-import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload, HardDrive, Droplet, Flame, Zap, Images } from 'lucide-react';
+import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload, HardDrive, Droplet, Flame, Zap, Images, BadgeCheck, Smartphone } from 'lucide-react';
 import { buscarCondominios } from '../../services/condominioService';
 import { supabase } from '../../services/supabase';
 import { filesystemService } from '../../services/filesystemService';
@@ -13,6 +13,8 @@ import { readFilaSync, sincronizarFilaEmBackground } from '../../services/syncSe
 import { exportarFotosCondominioZip } from '../../services/fotoExportService';
 import { limpezaFotosService } from '../../services/limpezaFotosService.js';
 import { formatarBytes } from '../../services/limpezaFotosCore.js';
+import { reenvioNuvemService, statusFotosRemovidas } from '../../services/reenvioNuvemService.js';
+import { caminhoDoFotoUrl, nomeLocalLimpo } from '../../services/reenvioNuvemCore.js';
 import {
   interpretarPastaLote, resolverNomeCondominio, normalizarMtime, agruparFotosPorMes,
   ordenarLotes, filtrarLotes, rotuloMesCurto, formatarDataFoto, formatarDataHora, unidadeDoArquivo, gruposDoLote, contarServicos, plural
@@ -85,6 +87,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
   const [buscaOffline, setBuscaOffline] = useState('');
   const [analisandoEspaco, setAnalisandoEspaco] = useState(false);
   const [progressoEspaco, setProgressoEspaco] = useState(null);
+  const [reenviandoLote, setReenviandoLote] = useState(null); // { path, feitas, total }
   const [analiseEspaco, setAnaliseEspaco] = useState(null);
 
   // ================= Online State =================
@@ -395,6 +398,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
               return {
                 nome: nomeOriginal,
                 pathFisico: nomePasta,
+                base,
                 arquivo,
                 mesArquivado,
                 ultimaFoto: arquivosOrdenados[0]?.mtime || null,
@@ -496,9 +500,30 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
   const mensagemLiberarEspaco = (a) => {
     if (!a) return '';
     const partes = [];
+    if (a.porMotivo.ucondo?.fotos) partes.push(`• ${a.porMotivo.ucondo.fotos} foto(s) enviadas ao uCondo há mais de 60 dias (${formatarBytes(a.porMotivo.ucondo.bytes)})`);
     if (a.porMotivo.nuvem.fotos) partes.push(`• ${a.porMotivo.nuvem.fotos} foto(s) de meses antigos já confirmadas na nuvem (${formatarBytes(a.porMotivo.nuvem.bytes)})`);
     if (a.porMotivo.duplicada.fotos) partes.push(`• ${a.porMotivo.duplicada.fotos} foto(s) repetidas da virada do mês (${formatarBytes(a.porMotivo.duplicada.bytes)})`);
     return `Vai liberar ${formatarBytes(a.bytesLiberaveis)}:\n${partes.join('\n')}\n\nFotos pendentes e do mês atual não serão apagadas. As antigas continuam na aba "Busca Online em Nuvem".`;
+  };
+
+  const handleReenviarNuvem = async (condo) => {
+    if (reenviandoLote) return;
+    setReenviandoLote({ path: condo.pathFisico, feitas: 0, total: 0 });
+    try {
+      const r = await reenvioNuvemService.reenviarLote(condo, {
+        onProgresso: ({ feitas, total }) => setReenviandoLote({ path: condo.pathFisico, feitas, total }),
+      });
+      const partes = [];
+      if (r.reenviadas) partes.push(`${r.reenviadas} foto(s) reenviada(s) para a nuvem. O robô já pode usá-las para reenviar ao uCondo.`);
+      if (r.jaNaNuvem) partes.push(`${r.jaNaNuvem} já estavam na nuvem.`);
+      if (r.semLeitura.length) partes.push(`${r.semLeitura.length} sem leitura correspondente no banco (mantidas só no celular).`);
+      if (r.falhas.length) partes.push(`${r.falhas.length} falharam: ${r.falhas.slice(0, 3).join('; ')}`);
+      await customAlert(partes.join('\n') || 'Nenhuma foto deste lote precisava ser reenviada.', 'Reenviar para a nuvem');
+    } catch (err) {
+      await customAlert('Não foi possível reenviar agora (verifique a internet). Nada foi alterado.\n' + (err?.message || ''), 'Reenviar para a nuvem');
+    } finally {
+      setReenviandoLote(null);
+    }
   };
 
   const handleExcluirLoteClick = (e, condo) => {
@@ -578,6 +603,19 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         }
       }
       
+      // Fotos sem link: confere se saíram da nuvem depois do envio ao uCondo.
+      const semLink = dbPhotos.filter(item => !item.foto_signed_url).map(item => extractStoragePath(item.foto_url)).filter(Boolean);
+      if (semLink.length > 0) {
+        try {
+          const removidas = await statusFotosRemovidas([...new Set(semLink)]);
+          dbPhotos.forEach(item => {
+            if (!item.foto_signed_url && removidas.has(extractStoragePath(item.foto_url))) item.enviadaUcondo = true;
+          });
+        } catch (e) {
+          console.warn('Não foi possível conferir as fotos removidas da nuvem:', e);
+        }
+      }
+
       // Merge with pending items from syncService
       const filaSync = readFilaSync();
       const localPending = filaSync.map(item => ({
@@ -683,7 +721,41 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     }
   };
 
+  // Cópia no celular de uma foto da Busca Online (mesmo condomínio e mesmo arquivo).
+  const copiaNoCelular = (item) => {
+    const caminho = caminhoDoFotoUrl(item.foto_url);
+    const arquivo = caminho ? (caminho.split('/').pop().match(/(Apto.+\.(jpe?g|png))$/i) || [])[1] : null;
+    if (!arquivo || !item.condominio_nome) return null;
+    const base = filesystemService.sanitizeName(item.condominio_nome);
+    const mes = (() => {
+      const d = new Date(new Date(item.data_leitura).getTime() - 3 * 3600 * 1000);
+      return Number.isNaN(d.getTime()) ? null : `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    })();
+    const lotes = condominios.filter(c => c.base === base);
+    // Prefere o arquivo do mesmo mês; senão, a cópia do lote atual.
+    const ordenados = [...lotes].sort((a, b) => (b.mesArquivado === mes) - (a.mesArquivado === mes));
+    for (const lote of ordenados) {
+      const achada = lote.arquivos.find(a => nomeLocalLimpo(a.name).replace(/[^a-zA-Z0-9._-]/g, '_') === arquivo);
+      if (achada) return achada;
+    }
+    return null;
+  };
+
   const renderImage = (item) => {
+    if (item.enviadaUcondo) {
+      const copia = copiaNoCelular(item);
+      return (
+        <div className="online-foto-enviada">
+          <BadgeCheck size={20} />
+          <span>Foto já enviada ao uCondo</span>
+          {copia && (
+            <button type="button" className="btn-copia-celular" onClick={(e) => { e.stopPropagation(); setFotoAmpliada(copia.dataUrl); }}>
+              <Smartphone size={12} /> Ver no celular
+            </button>
+          )}
+        </div>
+      );
+    }
     const foto_url = item.foto_signed_url;
     if (!foto_url) {
       console.warn(`Imagem indisponível (sem signed URL): ${item.id}`);
@@ -892,6 +964,17 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                           >
                             {isSharing ? <Loader2 size={18} className="spin" /> : <Share2 size={18} />}
                             Compartilhar Lote Completo (WhatsApp)
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-reenviar-nuvem"
+                            onClick={() => handleReenviarNuvem(condo)}
+                            disabled={!!reenviandoLote}
+                          >
+                            {reenviandoLote?.path === condo.pathFisico ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}
+                            {reenviandoLote?.path === condo.pathFisico
+                              ? (reenviandoLote.total ? `Reenviando ${reenviandoLote.feitas}/${reenviandoLote.total}` : 'Conferindo na nuvem...')
+                              : 'Reenviar fotos deste lote para a nuvem'}
                           </button>
                         </div>
                       )}

@@ -67,6 +67,13 @@ const listarObjetosLegados = async () => {
   return objetos;
 };
 
+// Quando cada condomínio/serviço/mês foi confirmado no uCondo (robô ou conferência manual).
+const consultarEnviosUcondo = async () => {
+  const { data, error } = await supabase.rpc('envios_ucondo_confirmados');
+  if (error) throw error;
+  return data || [];
+};
+
 const nucleo = criarLimpezaFotos({
   arquivos: Filesystem,
   directory: Directory.Data,
@@ -75,6 +82,7 @@ const nucleo = criarLimpezaFotos({
   consultarNuvem,
   confirmarStorage,
   listarObjetosLegados,
+  consultarEnviosUcondo,
   md5: (base64) => md5DeBytes(bytesDeBase64(base64)),
 });
 

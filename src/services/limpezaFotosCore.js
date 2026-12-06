@@ -6,11 +6,23 @@
 //     está registrado em leituras_detalhes da conta E o objeto existe no Storage.
 //     "Mesmo conteúdo" = SHA-256 igual ao do caminho (fotos novas) ou, para fotos
 //     antigas sem hash no caminho, tamanho + MD5 iguais ao eTag do objeto no Storage;
+//   • motivo "ucondo": foto de pasta arquivada cujo condomínio/serviço/mês teve o envio ao
+//     uCondo confirmado (robô concluído ou conferência manual) há mais de DIAS_CELULAR dias.
+//     A nuvem apaga a foto 7 dias depois da confirmação; o celular guarda a cópia por mais tempo
+//     para permitir o reenvio;
 //   • motivo "duplicada": foto do lote atual que ninguém referencia e cuja cópia idêntica
 //     (mesmo hash) já está numa pasta arquivada do mesmo condomínio.
 // Fila ilegível = erro (nunca "fila vazia"). Na dúvida, a foto fica.
 
 export const PASTA_BACKUPS = 'Backups';
+export const DIAS_CELULAR = 60;
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+/** Serviço pelo nome do arquivo: "Apto101_AGUA.jpg" -> "AGUA". */
+export const servicoDoArquivo = (nome) => {
+  const m = String(nome || '').match(/_(AGUA|GAS|ENERGIA)\.(jpe?g|png)$/i);
+  return m ? m[1].toUpperCase() : null;
+};
 export const CHAVE_ULTIMA_LIMPEZA = 'limpeza_fotos_ultima';
 const INTERVALO_AUTOMATICO = 24 * 60 * 60 * 1000;
 const ARQUIVO_CICLO = /^(.+)_(\d{4})[-_](0[1-9]|1[0-2])_[0-9a-f]{8}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{4}[-_][0-9a-f]{12}$/i;
@@ -104,6 +116,8 @@ export const criarLimpezaFotos = ({
   consultarNuvem,      // async () => [foto_url, ...] da conta atual
   confirmarStorage,    // async (paths) => Set(paths existentes)
   listarObjetosLegados = async () => [], // async () => [{ path, size, md5 }] do Storage (fotos sem hash no caminho)
+  consultarEnviosUcondo = null, // async () => [{ condominio_nome, servico, mes: 'AAAA-MM', confirmado_em }]
+  diasCelular = DIAS_CELULAR,
   md5 = null,          // (base64) => hex; sem ele, fotos antigas sem hash nunca são confirmadas
   agora = () => Date.now(),
   hash = sha256DeBase64,
@@ -241,6 +255,41 @@ export const criarLimpezaFotos = ({
       }
     }
 
+    // 1b. Arquivos cujo envio ao uCondo foi confirmado há mais de `diasCelular` dias.
+    let enviosConsultados = false;
+    if (usarNuvem && consultarEnviosUcondo) {
+      const arquivadas = fotos.filter(f => f.arquivo && f.mesArquivado);
+      if (arquivadas.length > 0) {
+        let confirmacoes = null;
+        try {
+          confirmacoes = new Map();
+          for (const c of await consultarEnviosUcondo()) {
+            const quando = Date.parse(c?.confirmado_em);
+            if (!c?.condominio_nome || !c?.servico || !c?.mes || !Number.isFinite(quando)) continue;
+            const chave = `${sanitizar(c.condominio_nome)}|${String(c.servico).toUpperCase()}|${c.mes}`;
+            confirmacoes.set(chave, Math.max(confirmacoes.get(chave) || 0, quando));
+          }
+          enviosConsultados = true;
+        } catch {
+          nuvemIndisponivel = true;
+          confirmacoes = null;
+        }
+        if (confirmacoes) {
+          const limite = agora() - diasCelular * DIA_MS;
+          const jaCandidata = new Set(candidatos.map(c => c.path));
+          for (const f of arquivadas) {
+            if (jaCandidata.has(f.path)) continue;
+            const servico = servicoDoArquivo(f.nome);
+            if (!servico) continue;
+            const confirmado = confirmacoes.get(`${f.base}|${servico}|${f.mesArquivado}`);
+            if (!confirmado || confirmado > limite) continue;
+            if (protegida(f)) { protegidas++; continue; }
+            candidatos.push({ ...f, motivo: 'ucondo', hash: null, confirmadoEm: confirmado });
+          }
+        }
+      }
+    }
+
     // 2. Duplicadas: lote atual idêntico a uma cópia da virada (mesmo condomínio).
     if (incluirDuplicadas) {
       const arquivadasPorBase = new Map();
@@ -279,7 +328,8 @@ export const criarLimpezaFotos = ({
       totalBytes: fotos.reduce((s, f) => s + f.bytes, 0),
       candidatos,
       bytesLiberaveis: candidatos.reduce((s, c) => s + c.bytes, 0),
-      porMotivo: { nuvem: resumo('nuvem'), duplicada: resumo('duplicada') },
+      porMotivo: { nuvem: resumo('nuvem'), ucondo: resumo('ucondo'), duplicada: resumo('duplicada') },
+      enviosConsultados,
       antigasNoAparelho: antigos.length,
       protegidas,
       nuvemIndisponivel,
@@ -302,8 +352,10 @@ export const criarLimpezaFotos = ({
         if (protegida(c)) { ignoradas++; continue; }
         const info = await arquivos.stat({ path: c.path, directory });
         if (Number(info.size) !== c.bytes) { ignoradas++; continue; }
-        const { data } = await arquivos.readFile({ path: c.path, directory });
-        if (await hash(data) !== c.hash) { ignoradas++; continue; }
+        if (c.hash) {
+          const { data } = await arquivos.readFile({ path: c.path, directory });
+          if (await hash(data) !== c.hash) { ignoradas++; continue; }
+        } else if (c.motivo !== 'ucondo') { ignoradas++; continue; }
         if (c.motivo === 'duplicada') {
           const copia = await arquivos.stat({ path: c.copiaPath, directory });
           if (Number(copia.size) !== c.copiaBytes) { ignoradas++; continue; }
