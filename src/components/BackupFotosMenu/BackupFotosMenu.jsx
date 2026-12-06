@@ -13,11 +13,11 @@ import { readFilaSync, sincronizarFilaEmBackground } from '../../services/syncSe
 import { exportarFotosCondominioZip } from '../../services/fotoExportService';
 import { limpezaFotosService } from '../../services/limpezaFotosService.js';
 import { formatarBytes, mensagemNadaParaLiberar } from '../../services/limpezaFotosCore.js';
-import { reenvioNuvemService, statusFotosRemovidas } from '../../services/reenvioNuvemService.js';
+import { reenvioNuvemService, statusFotosRemovidas, enviosUcondoConfirmados } from '../../services/reenvioNuvemService.js';
 import { caminhoDoFotoUrl, nomeLocalLimpo } from '../../services/reenvioNuvemCore.js';
 import {
   interpretarPastaLote, resolverNomeCondominio, normalizarMtime, agruparFotosPorMes,
-  ordenarLotes, filtrarLotes, rotuloMesCurto, formatarDataFoto, formatarDataHora, unidadeDoArquivo, gruposDoLote, contarServicos, plural, agruparFotosOnline, mesBrasilia
+  ordenarLotes, filtrarLotes, rotuloMesCurto, formatarDataFoto, formatarDataHora, unidadeDoArquivo, gruposDoLote, contarServicos, plural, agruparFotosOnline, mesBrasilia, marcarConfirmadasUcondo
 } from '../../utils/lotesOfflineUtils.js';
 import './BackupFotosMenu.css';
 
@@ -619,6 +619,13 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         }
       }
 
+      // Envio confirmado no uCondo vale para a foto mesmo que ela ainda esteja na nuvem.
+      try {
+        marcarConfirmadasUcondo(dbPhotos, await enviosUcondoConfirmados());
+      } catch (e) {
+        console.warn('Não foi possível conferir os envios ao uCondo:', e);
+      }
+
       // Merge with pending items from syncService
       const filaSync = readFilaSync();
       const localPending = filaSync.map(item => ({
@@ -1044,7 +1051,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                               {condo.stats.agua > 0 && <span className="lote-stat lote-stat-agua" title="Fotos de água"><Droplet size={13} /> {condo.stats.agua}</span>}
                               {condo.stats.gas > 0 && <span className="lote-stat lote-stat-gas" title="Fotos de gás"><Flame size={13} /> {condo.stats.gas}</span>}
                               {condo.stats.energia > 0 && <span className="lote-stat lote-stat-energia" title="Fotos de energia"><Zap size={13} /> {condo.stats.energia}</span>}
-                              {condo.stats.enviadas > 0 && <span className="lote-stat lote-stat-enviada" title="Já enviadas ao uCondo e removidas da nuvem"><BadgeCheck size={13} /> {condo.stats.enviadas} no uCondo</span>}
+                              {condo.stats.enviadas > 0 && <span className="lote-stat lote-stat-enviada" title="Envio confirmado no uCondo"><BadgeCheck size={13} /> {condo.stats.enviadas} no uCondo</span>}
                               {condo.stats.pendentes > 0 && <span className="lote-stat lote-stat-pendente"><Clock size={13} /> {plural(condo.stats.pendentes, 'pendente', 'pendentes')}</span>}
                             </span>
                           </div>

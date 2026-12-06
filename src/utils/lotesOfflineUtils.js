@@ -130,6 +130,31 @@ export const mesBrasilia = (iso) => {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 };
 
+const normalizarNome = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+/**
+ * Marca confirmadaUcondo nas fotos cujo condomínio + serviço + mês da leitura teve envio
+ * confirmado no uCondo (robô ou conferência manual) depois da leitura.
+ * envios: [{ condominio_nome, servico, mes: 'AAAA-MM', confirmado_em }]
+ */
+export const marcarConfirmadasUcondo = (itens = [], envios = []) => {
+  const confirmados = new Map();
+  for (const e of envios || []) {
+    const chave = `${normalizarNome(e.condominio_nome)}|${String(e.servico || '').toUpperCase()}|${e.mes}`;
+    const quando = Date.parse(e.confirmado_em) || 0;
+    confirmados.set(chave, Math.max(confirmados.get(chave) || 0, quando));
+  }
+  for (const item of itens) {
+    if (item.isPending) continue;
+    const mes = mesBrasilia(item.data_leitura || item.created_at);
+    const chave = `${normalizarNome(item.condominio_nome)}|${String(item.servico || '').toUpperCase()}|${mes}`;
+    const quando = confirmados.get(chave);
+    const leitura = Date.parse(item.data_leitura || item.created_at) || 0;
+    if (quando && quando >= leitura) item.confirmadaUcondo = true;
+  }
+  return itens;
+};
+
 /**
  * Busca Online: agrupa por condomínio + mês da leitura, com contagens para o card.
  * Meses mais recentes primeiro; dentro do mês, por nome.
@@ -150,7 +175,7 @@ export const agruparFotosOnline = (itens = []) => {
     if (servico === 'AGUA') g.stats.agua++;
     else if (servico === 'GAS') g.stats.gas++;
     else if (servico === 'ENERGIA') g.stats.energia++;
-    if (item.enviadaUcondo) g.stats.enviadas++;
+    if (item.enviadaUcondo || item.confirmadaUcondo) g.stats.enviadas++;
     if (item.isPending) g.stats.pendentes++;
     g.ultima = Math.max(g.ultima, Date.parse(item.data_leitura || item.created_at) || 0);
   }

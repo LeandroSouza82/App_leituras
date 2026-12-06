@@ -77,3 +77,23 @@ test('Busca Online agrupa por condomínio + mês (Brasília), com contagens, mê
   assert.deepEqual(g[1].stats, { agua: 2, gas: 1, energia: 0, enviadas: 2, pendentes: 1 });
   assert.equal(mesBrasilia('2026-11-01T02:59:00Z'), '2026-10');
 });
+
+test('envio confirmado no uCondo conta mesmo com a foto ainda na nuvem', async () => {
+  const { marcarConfirmadasUcondo, agruparFotosOnline } = await import('../src/utils/lotesOfflineUtils.js');
+  const itens = [
+    { condominio_id: 1, condominio_nome: 'Solar da Pedra', servico: 'agua', data_leitura: '2026-10-09T13:00:00Z' },
+    { condominio_id: 1, condominio_nome: 'Solar da Pedra', servico: 'gas', data_leitura: '2026-10-09T13:00:00Z' },
+    { condominio_id: 1, condominio_nome: 'Solar da Pedra', servico: 'agua', data_leitura: '2026-12-03T13:00:00Z' },
+    { condominio_id: 1, condominio_nome: 'Solar da Pedra', servico: 'agua', data_leitura: '2026-12-05T13:00:00Z' },
+    { condominio_id: 1, condominio_nome: 'Solar da Pedra', servico: 'gas', data_leitura: '2026-11-10T13:00:00Z', enviadaUcondo: true },
+  ];
+  marcarConfirmadasUcondo(itens, [
+    { condominio_nome: 'SOLAR DA PEDRA', servico: 'AGUA', mes: '2026-10', confirmado_em: '2026-10-10T08:43:03Z' },
+    { condominio_nome: 'Solar da Pedra', servico: 'GAS', mes: '2026-10', confirmado_em: '2026-10-10T16:07:22Z' },
+    { condominio_nome: 'Solar da Pedra', servico: 'AGUA', mes: '2026-12', confirmado_em: '2026-12-03T21:15:51Z' },
+  ]);
+  const [dez, nov, out] = agruparFotosOnline(itens);
+  assert.equal(out.stats.enviadas, 2);
+  assert.equal(nov.stats.enviadas, 1);
+  assert.equal(dez.stats.enviadas, 1, 'a leitura de 05/12 é posterior ao envio e não conta');
+});

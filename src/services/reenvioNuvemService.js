@@ -14,6 +14,13 @@ export const statusFotosRemovidas = async (caminhos) => {
   return removidas;
 };
 
+// Condomínio/serviço/mês com envio confirmado no uCondo (robô ou conferência manual).
+export const enviosUcondoConfirmados = async () => {
+  const { data, error } = await supabase.rpc('envios_ucondo_confirmados');
+  if (error) throw error;
+  return data || [];
+};
+
 export const reenvioNuvemService = criarReenvioNuvem({
   // A API devolve no máximo 1000 linhas por consulta: pagina até acabar.
   buscarLeituras: async ({ inicio, fim, condominioNome }) => {
