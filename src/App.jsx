@@ -35,11 +35,13 @@ import AutoSyncIndicator from './components/AutoSyncIndicator/AutoSyncIndicator'
 import TransferenciasUcondo from './components/TransferenciasUcondo/TransferenciasUcondo';
 import { iniciarObservadorRede } from './services/syncService';
 import BackupFotosMenu from './components/BackupFotosMenu/BackupFotosMenu';
+import CapacidadeServidorModal from './components/CapacidadeServidor/CapacidadeServidorModal';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { logoutGoogleNativo } from './services/googleAuthService';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { restaurarDadosParaUsoOffline } from './services/restauracaoOfflineService';
+import { executarLimpezaAutomatica } from './services/limpezaFotosService.js';
 import { prepararContaOffline, encerrarContaOffline } from './services/offlineQueueStorage';
 
 const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationActionHandled, abrirLeituras }) => {
@@ -50,6 +52,7 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
   const [showAReceberModal, setShowAReceberModal] = useState(false);
   const [showBackupFotosModal, setShowBackupFotosModal] = useState(false);
   const [showEquipe, setShowEquipe] = useState(false);
+  const [showCapacidade, setShowCapacidade] = useState(false);
   const [administradorEquipeId, setAdministradorEquipeId] = useState(null);
   const [focarAtrasadoAuto, setFocarAtrasadoAuto] = useState(false);
   const [focoLeituraTipo, setFocoLeituraTipo] = useState('atrasadas');
@@ -265,6 +268,13 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
     };
   }, [isOnline, showToast, userId]);
 
+  // Limpeza de fotos antigas já confirmadas na nuvem (no máximo 1x/24h, só online).
+  useEffect(() => {
+    if (!isOnline || !userId) return;
+    const timer = setTimeout(() => { executarLimpezaAutomatica(); }, 60000);
+    return () => clearTimeout(timer);
+  }, [isOnline, userId]);
+
   useEffect(() => {
     const temPendencias = totalPendentes > 0;
     atualizarBadgeIcone(temPendencias ? totalPendentes : 0);
@@ -356,6 +366,7 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
               onLogout={onLogout}
               onNavigate={setAbaAtiva}
               onOpenEquipe={podeAdministrarEquipe ? () => setShowEquipe(true) : null}
+              onOpenCapacidade={podeAdministrarEquipe ? () => setShowCapacidade(true) : null}
             />
             <div className="dashboard-body">
               <p className="dashboard-section-label">Ações</p>
@@ -472,6 +483,9 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
       <Toast {...toast} onClose={dismissToast} />
       {showEquipe && podeAdministrarEquipe && (
         <Equipes userId={userId} onClose={() => setShowEquipe(false)} />
+      )}
+      {podeAdministrarEquipe && (
+        <CapacidadeServidorModal isOpen={showCapacidade} onClose={() => setShowCapacidade(false)} />
       )}
       <BackupFotosMenu 
         isOpen={showBackupFotosModal} 

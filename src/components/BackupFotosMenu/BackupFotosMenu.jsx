@@ -5,12 +5,20 @@ import React, { useState, useEffect } from 'react';
 import { Filesystem, Directory } from '../../services/arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
-import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload } from 'lucide-react';
+import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload, HardDrive, Droplet, Flame, Zap, Images, BadgeCheck, Smartphone } from 'lucide-react';
 import { buscarCondominios } from '../../services/condominioService';
 import { supabase } from '../../services/supabase';
 import { filesystemService } from '../../services/filesystemService';
 import { readFilaSync, sincronizarFilaEmBackground } from '../../services/syncService';
 import { exportarFotosCondominioZip } from '../../services/fotoExportService';
+import { limpezaFotosService } from '../../services/limpezaFotosService.js';
+import { formatarBytes, mensagemNadaParaLiberar } from '../../services/limpezaFotosCore.js';
+import { reenvioNuvemService, statusFotosRemovidas, enviosUcondoConfirmados } from '../../services/reenvioNuvemService.js';
+import { caminhoDoFotoUrl, nomeLocalLimpo } from '../../services/reenvioNuvemCore.js';
+import {
+  interpretarPastaLote, resolverNomeCondominio, normalizarMtime, agruparFotosPorMes,
+  ordenarLotes, filtrarLotes, rotuloMesCurto, formatarDataFoto, formatarDataHora, unidadeDoArquivo, gruposDoLote, contarServicos, plural, agruparFotosOnline, mesBrasilia, marcarConfirmadasUcondo
+} from '../../utils/lotesOfflineUtils.js';
 import './BackupFotosMenu.css';
 
 const extractStoragePath = (urlOrPath) => {
@@ -76,6 +84,11 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
   const [expandedCondo, setExpandedCondo] = useState(null);
   const [isSharing, setIsSharing] = useState(false);
   const [fotoAmpliada, setFotoAmpliada] = useState(null);
+  const [buscaOffline, setBuscaOffline] = useState('');
+  const [analisandoEspaco, setAnalisandoEspaco] = useState(false);
+  const [progressoEspaco, setProgressoEspaco] = useState(null);
+  const [reenviandoLote, setReenviandoLote] = useState(null); // { path, feitas, total }
+  const [analiseEspaco, setAnaliseEspaco] = useState(null);
 
   // ================= Online State =================
   const [searchQuery, setSearchQuery] = useState('');
@@ -348,6 +361,16 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                    });
                    const webPath = Capacitor.convertFileSrc(uriResult.uri);
 
+                   // readdir do Capacitor já traz mtime; stat é o fallback.
+                   let mtime = normalizarMtime(arquivo?.mtime ?? arquivo?.ctime);
+                   if (!mtime) {
+                     try {
+                       const info = await Filesystem.stat({ path: sourcePath, directory: Directory.Data });
+                       mtime = normalizarMtime(info?.mtime ?? info?.ctime);
+                     } catch (e) {}
+                   }
+
+                   const bytes = Number(arquivo?.size) || 0;
                    const arquivoAtual = { path: sourcePath, name: fName, condominio_nome: nomePasta };
                    const isPending = filaSync.some(item => itemFilaPertenceAoArquivo(item, arquivoAtual));
 
@@ -356,7 +379,9 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                       dataUrl: webPath,
                       isPending: isPending,
                       path: sourcePath,
-                      condominio_nome: nomePasta
+                      condominio_nome: nomePasta,
+                      mtime,
+                      bytes
                    };
                 }
                 return null;
@@ -365,13 +390,21 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
 
             const validFiles = filesData.filter(Boolean);
             if (validFiles.length > 0) {
-              const matchedCondo = dbCondominios.find(c => filesystemService.sanitizeName(c.nome) === nomePasta);
-              const nomeOriginal = matchedCondo ? matchedCondo.nome : nomePasta.replace(/_/g, ' ');
+              // Pastas da virada mensal: <Nome>_<AAAA>_<MM>_<uuid>. Antes o uuid aparecia como nome.
+              const { base, arquivo, mesArquivado } = interpretarPastaLote(nomePasta);
+              const nomeOriginal = resolverNomeCondominio(base, dbCondominios);
+              const arquivosOrdenados = [...validFiles].sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
 
               return {
                 nome: nomeOriginal,
                 pathFisico: nomePasta,
-                arquivos: validFiles
+                base,
+                arquivo,
+                mesArquivado,
+                ultimaFoto: arquivosOrdenados[0]?.mtime || null,
+                pendentes: validFiles.filter(f => f.isPending).length,
+                bytes: validFiles.reduce((s, f) => s + (f.bytes || 0), 0),
+                arquivos: arquivosOrdenados
               };
             }
           } catch (e) {
@@ -381,7 +414,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         })
       );
 
-      const resultadosFinais = pastasEncontradas.filter(Boolean);
+      const resultadosFinais = ordenarLotes(pastasEncontradas.filter(Boolean));
       setCondominios(resultadosFinais);
 
     } catch (e) {
@@ -417,6 +450,78 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     }
   };
 
+  const handleLiberarEspaco = async () => {
+    if (analisandoEspaco) return;
+    setAnalisandoEspaco(true);
+    try {
+      setProgressoEspaco({ etapa: 'Verificando', feitas: 0, total: 0 });
+      const analise = await limpezaFotosService.analisar({
+        onProgresso: ({ feitas, total }) => setProgressoEspaco({ etapa: 'Verificando', feitas, total }),
+      });
+      if (analise.candidatos.length === 0) {
+        const motivo = mensagemNadaParaLiberar(analise);
+        await customAlert(motivo, 'Liberar espaço');
+        return;
+      }
+      setAnaliseEspaco(analise);
+    } catch (err) {
+      await customAlert('Não foi possível analisar o espaço. Nada foi apagado. ' +(err?.message || ''), 'Liberar espaço');
+    } finally {
+      setAnalisandoEspaco(false);
+      setProgressoEspaco(null);
+    }
+  };
+
+  const handleConfirmarLiberarEspaco = async () => {
+    const analise = analiseEspaco;
+    setAnaliseEspaco(null);
+    if (!analise) return;
+    setAnalisandoEspaco(true);
+    try {
+      setProgressoEspaco({ etapa: 'Apagando', feitas: 0, total: analise.candidatos.length });
+      const r = await limpezaFotosService.liberar(analise.candidatos, {
+        onProgresso: ({ feitas, total }) => setProgressoEspaco({ etapa: 'Apagando', feitas, total }),
+      });
+      await carregarPastas();
+      const extra = r.ignoradas > 0 ? ` ${r.ignoradas} foto(s) mudaram durante o processo e foram mantidas.` : '';
+      await customAlert(`${r.apagadas} foto(s) removidas do aparelho, ${formatarBytes(r.bytes)} liberados.${extra}`, 'Liberar espaço');
+    } catch (err) {
+      await customAlert('Erro ao liberar espaço: ' + (err?.message || ''), 'Liberar espaço');
+    } finally {
+      setAnalisandoEspaco(false);
+      setProgressoEspaco(null);
+    }
+  };
+
+  const mensagemLiberarEspaco = (a) => {
+    if (!a) return '';
+    const partes = [];
+    if (a.porMotivo.ucondo?.fotos) partes.push(`• ${a.porMotivo.ucondo.fotos} foto(s) enviadas ao uCondo há mais de 60 dias (${formatarBytes(a.porMotivo.ucondo.bytes)})`);
+    if (a.porMotivo.nuvem.fotos) partes.push(`• ${a.porMotivo.nuvem.fotos} foto(s) de meses antigos já confirmadas na nuvem (${formatarBytes(a.porMotivo.nuvem.bytes)})`);
+    if (a.porMotivo.duplicada.fotos) partes.push(`• ${a.porMotivo.duplicada.fotos} foto(s) repetidas da virada do mês (${formatarBytes(a.porMotivo.duplicada.bytes)})`);
+    return `Vai liberar ${formatarBytes(a.bytesLiberaveis)}:\n${partes.join('\n')}\n\nFotos pendentes e do mês atual não serão apagadas. As antigas continuam na aba "Busca Online em Nuvem".`;
+  };
+
+  const handleReenviarNuvem = async (condo) => {
+    if (reenviandoLote) return;
+    setReenviandoLote({ path: condo.pathFisico, feitas: 0, total: 0 });
+    try {
+      const r = await reenvioNuvemService.reenviarLote(condo, {
+        onProgresso: ({ feitas, total }) => setReenviandoLote({ path: condo.pathFisico, feitas, total }),
+      });
+      const partes = [];
+      if (r.reenviadas) partes.push(`${r.reenviadas} foto(s) reenviada(s) para a nuvem. O robô já pode usá-las para reenviar ao uCondo.`);
+      if (r.jaNaNuvem) partes.push(`${r.jaNaNuvem} já estavam na nuvem.`);
+      if (r.semLeitura.length) partes.push(`${r.semLeitura.length} sem leitura correspondente no banco (mantidas só no celular).`);
+      if (r.falhas.length) partes.push(`${r.falhas.length} falharam: ${r.falhas.slice(0, 3).join('; ')}`);
+      await customAlert(partes.join('\n') || 'Nenhuma foto deste lote precisava ser reenviada.', 'Reenviar para a nuvem');
+    } catch (err) {
+      await customAlert('Não foi possível reenviar agora (verifique a internet). Nada foi alterado.\n' + (err?.message || ''), 'Reenviar para a nuvem');
+    } finally {
+      setReenviandoLote(null);
+    }
+  };
+
   const handleExcluirLoteClick = (e, condo) => {
     e.stopPropagation();
     setLoteParaExcluir(condo);
@@ -448,17 +553,23 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     setOnlinePhotos([]);
 
     try {
-      let query = supabase.from('leituras_detalhes').select('*');
-
-      if (searchQuery.trim()) {
-        query = query.ilike('condominio_nome', `%${searchQuery.trim()}%`);
+      // Com termo de busca: traz o condomínio inteiro (paginando de 1000 em 1000, até 5000).
+      // Sem termo: só as 100 mais recentes, como antes.
+      const termo = searchQuery.trim();
+      const maximo = termo ? 5000 : 100;
+      const data = [];
+      for (let de = 0; de < maximo; de += 1000) {
+        let query = supabase.from('leituras_detalhes').select('*');
+        if (termo) query = query.ilike('condominio_nome', `%${termo}%`);
+        const ate = Math.min(de + 1000, maximo) - 1;
+        const { data: pagina, error } = await query
+          .order('data_leitura', { ascending: false })
+          .order('id', { ascending: true })
+          .range(de, ate);
+        if (error) throw error;
+        data.push(...(pagina || []));
+        if (!pagina || pagina.length < ate - de + 1) break;
       }
-
-      const { data, error } = await query
-        .order('created_at', { ascending: false })
-        .limit(100);
-
-      if (error) throw error;
       
       // Filter photos that have a foto_url (somente banco online real)
       const dbPhotos = (data || []).filter(item => item.foto_url);
@@ -494,6 +605,27 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         }
       }
       
+      // Fotos sem link: confere se saíram da nuvem depois do envio ao uCondo.
+      const semLink = dbPhotos.filter(item => !item.foto_signed_url).map(item => extractStoragePath(item.foto_url)).filter(Boolean);
+      if (semLink.length > 0) {
+        try {
+          const removidas = await statusFotosRemovidas([...new Set(semLink)]);
+          dbPhotos.forEach(item => {
+            if (!item.foto_signed_url && removidas.has(extractStoragePath(item.foto_url))) item.enviadaUcondo = true;
+          });
+          if (removidas.size > 0 && condominios.length === 0) await carregarPastas();
+        } catch (e) {
+          console.warn('Não foi possível conferir as fotos removidas da nuvem:', e);
+        }
+      }
+
+      // Envio confirmado no uCondo vale para a foto mesmo que ela ainda esteja na nuvem.
+      try {
+        marcarConfirmadasUcondo(dbPhotos, await enviosUcondoConfirmados());
+      } catch (e) {
+        console.warn('Não foi possível conferir os envios ao uCondo:', e);
+      }
+
       // Merge with pending items from syncService
       const filaSync = readFilaSync();
       const localPending = filaSync.map(item => ({
@@ -553,6 +685,16 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
 
         if (!foto_url) continue;
 
+        // Foto que saiu da nuvem após o envio ao uCondo: compartilha a cópia do celular.
+        if (item.enviadaUcondo) {
+          const copia = copiaNoCelular(item);
+          if (copia) {
+            const { uri } = await Filesystem.getUri({ path: copia.path, directory: Directory.Data });
+            arquivosLocais.push(uri.startsWith('file://') ? uri : `file://${uri}`);
+          }
+          continue;
+        }
+
         const isBase64 = !foto_url.startsWith('http') && foto_url.length > 100;
         
         let pathOrUri = null;
@@ -599,7 +741,37 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     }
   };
 
+  // Cópia no celular de uma foto da Busca Online (mesmo condomínio e mesmo arquivo).
+  const copiaNoCelular = (item) => {
+    const caminho = caminhoDoFotoUrl(item.foto_url);
+    const arquivo = caminho ? (caminho.split('/').pop().match(/(Apto.+\.(jpe?g|png))$/i) || [])[1] : null;
+    if (!arquivo || !item.condominio_nome) return null;
+    const base = filesystemService.sanitizeName(item.condominio_nome);
+    const mes = mesBrasilia(item.data_leitura);
+    if (!mes) return null;
+    const mesmoNome = (a) => nomeLocalLimpo(a.name).replace(/[^a-zA-Z0-9._-]/g, '_') === arquivo;
+    // Só do mesmo mês: o arquivo da virada daquele mês ou o lote atual com foto tirada naquele mês.
+    // (O lote atual reaproveita o nome do arquivo: a foto de dezembro não é cópia da de novembro.)
+    for (const lote of condominios.filter(c => c.base === base)) {
+      const achada = lote.arquivo
+        ? (lote.mesArquivado === mes ? lote.arquivos.find(mesmoNome) : null)
+        : lote.arquivos.find(a => mesmoNome(a) && a.mtime && mesBrasilia(new Date(a.mtime).toISOString()) === mes);
+      if (achada) return achada;
+    }
+    return null;
+  };
+
   const renderImage = (item) => {
+    if (item.enviadaUcondo) {
+      const copia = copiaNoCelular(item);
+      return (
+        <div className={`online-foto-enviada ${copia ? 'tem-copia' : ''}`} title="Foto já enviada ao uCondo">
+          <BadgeCheck size={18} />
+          <span>No uCondo</span>
+          {copia && <span className="online-foto-copia"><Smartphone size={10} /> no celular</span>}
+        </div>
+      );
+    }
     const foto_url = item.foto_signed_url;
     if (!foto_url) {
       console.warn(`Imagem indisponível (sem signed URL): ${item.id}`);
@@ -659,6 +831,41 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                 <p className="backup-subtitle" style={{ margin: 0, color: '#64748b', fontSize: '14px' }}>Lotes de fotos salvos offline no aparelho.</p>
               </div>
 
+              {condominios.length > 0 && (
+                <div className="espaco-painel">
+                  <div className="espaco-info">
+                    <HardDrive size={18} color="#475569" />
+                    <span>
+                      Fotos no aparelho: <strong>{formatarBytes(condominios.reduce((s, c) => s + (c.bytes || 0), 0))}</strong>
+                      {' '}em {condominios.reduce((s, c) => s + c.arquivos.length, 0)} fotos
+                    </span>
+                  </div>
+                  <button type="button" className="btn-liberar-espaco" onClick={handleLiberarEspaco} disabled={analisandoEspaco}>
+                    {analisandoEspaco ? <Loader2 size={16} className="spin" /> : <Trash2 size={16} />}
+                    {analisandoEspaco
+                      ? (progressoEspaco?.total
+                          ? `${progressoEspaco.etapa} ${progressoEspaco.feitas}/${progressoEspaco.total}`
+                          : `${progressoEspaco?.etapa || 'Verificando'}...`)
+                      : 'Liberar espaço'}
+                  </button>
+                </div>
+              )}
+
+              {condominios.length > 0 && (
+                <div className="backup-search-bar offline-search">
+                  <div className="search-input-wrapper">
+                    <Search size={18} className="search-icon" />
+                    <input
+                      type="text"
+                      placeholder="Buscar condomínio no aparelho..."
+                      value={buscaOffline}
+                      onChange={(e) => setBuscaOffline(e.target.value)}
+                      className="search-input"
+                    />
+                  </div>
+                </div>
+              )}
+
               {isLoadingOffline && condominios.length === 0 ? (
                 <div className="backup-loading">
                   <Loader2 size={30} className="spin" />
@@ -671,17 +878,52 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                 </div>
               ) : (
                 <div className="backup-list">
-                  {condominios.map((condo) => (
-                    <div key={condo.pathFisico} className={`backup-item ${expandedCondo === condo.pathFisico ? 'expanded' : ''}`}>
+                  {filtrarLotes(condominios, buscaOffline).length === 0 && (
+                    <div className="backup-empty"><p>Nenhum lote encontrado para "{buscaOffline}".</p></div>
+                  )}
+                  {filtrarLotes(condominios, buscaOffline).map((condo, idx, lista) => (
+                    <React.Fragment key={condo.pathFisico}>
+                    {condo.arquivo && !lista[idx - 1]?.arquivo && (
+                      <div className="backup-section-title">Arquivos de meses fechados</div>
+                    )}
+                    <div className={`backup-item ${condo.arquivo ? 'is-archive' : ''} ${expandedCondo === condo.pathFisico ? 'expanded' : ''}`}>
                       <div className="backup-item-header" onClick={() => toggleCondo(condo.pathFisico)}>
                         <div className="backup-item-title">
                           {expandedCondo === condo.pathFisico ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
-                          <span className="condo-name">{condo.nome}</span>
+                          <div className="condo-name-block">
+                            <span className="condo-name">{condo.nome}</span>
+                            <span className="condo-meta">
+                              {condo.arquivo && <span className="badge-mes">{rotuloMesCurto(condo.mesArquivado)}</span>}
+                              {condo.arquivo ? 'Arquivado na virada' : `Última foto: ${formatarDataHora(condo.ultimaFoto)}`}
+                            </span>
+                            {(() => {
+                              const servicos = contarServicos(condo.arquivos);
+                              return (
+                                <span className="lote-stats">
+                                  <span className="lote-stat lote-stat-total">
+                                    <Images size={13} /> {plural(condo.arquivos.length, 'foto', 'fotos')}
+                                  </span>
+                                  {condo.bytes > 0 && (
+                                    <span className="lote-stat"><HardDrive size={13} /> {formatarBytes(condo.bytes)}</span>
+                                  )}
+                                  {servicos.agua > 0 && (
+                                    <span className="lote-stat lote-stat-agua" title="Fotos de água"><Droplet size={13} /> {servicos.agua}</span>
+                                  )}
+                                  {servicos.gas > 0 && (
+                                    <span className="lote-stat lote-stat-gas" title="Fotos de gás"><Flame size={13} /> {servicos.gas}</span>
+                                  )}
+                                  {servicos.energia > 0 && (
+                                    <span className="lote-stat lote-stat-energia" title="Fotos de energia"><Zap size={13} /> {servicos.energia}</span>
+                                  )}
+                                  {condo.pendentes > 0 && (
+                                    <span className="lote-stat lote-stat-pendente"><Clock size={13} /> {plural(condo.pendentes, 'pendente', 'pendentes')}</span>
+                                  )}
+                                </span>
+                              );
+                            })()}
+                          </div>
                         </div>
                         <div className="backup-item-actions">
-                          <span className="backup-item-count">
-                            {condo.arquivos.length} foto(s)
-                          </span>
                           <button 
                             className="btn-delete-batch" 
                             onClick={(e) => handleExcluirLoteClick(e, condo)}
@@ -700,11 +942,17 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                             height: '240px', overflowY: 'scroll', WebkitOverflowScrolling: 'touch', paddingRight: '6px',
                             marginBottom: '16px' 
                           }}>
-                            {condo.arquivos.map(arq => (
-                              <div key={arq.name} className="file-preview-item" title={arq.name} style={{ width: '70px', height: '70px', borderRadius: '6px', overflow: 'hidden', flexShrink: 0, border: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                            {gruposDoLote(condo).map(grupo => (
+                              <React.Fragment key={grupo.chave}>
+                              <div className="foto-grupo-mes" style={{ gridColumn: '1 / -1' }}>
+                                {grupo.rotulo} · {grupo.fotos.length} foto(s)
+                              </div>
+                              {grupo.fotos.map(arq => (
+                              <div key={arq.name} className="file-preview-item" title={`${arq.name} — ${formatarDataHora(arq.mtime)}`} style={{ width: '70px', height: '70px', borderRadius: '6px', overflow: 'hidden', flexShrink: 0, border: '1px solid #e2e8f0', backgroundColor: '#f8fafc', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
                                 <img 
                                   src={arq.dataUrl} 
                                   alt={arq.name} 
+                                  loading="lazy"
                                   style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }} 
                                   onClick={() => setFotoAmpliada(arq.dataUrl)}
                                   onTouchStart={() => startLongPress('offline', arq)}
@@ -717,10 +965,12 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                                 <div style={{ position: 'absolute', top: '4px', right: '4px', backgroundColor: 'white', borderRadius: '50%', padding: '2px', display: 'flex', boxShadow: '0 1px 2px rgba(0,0,0,0.2)' }}>
                                   {arq.isPending ? <Clock size={12} color="#f59e0b" title="Pendente (só no celular)" /> : <Cloud size={12} color="#10b981" title="Sincronizado" />}
                                 </div>
-                                <span style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.6)', color: 'white', fontSize: '10px', textAlign: 'center', padding: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                  {arq.name.split('_')[0].replace('Apto', '')}
+                                <span style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.6)', color: 'white', fontSize: '10px', lineHeight: 1.15, textAlign: 'center', padding: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {unidadeDoArquivo(arq.name)}{!condo.arquivo && arq.mtime ? ` · ${formatarDataFoto(arq.mtime)}` : ''}
                                 </span>
                               </div>
+                              ))}
+                              </React.Fragment>
                             ))}
                           </div>
                           <button 
@@ -731,9 +981,21 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                             {isSharing ? <Loader2 size={18} className="spin" /> : <Share2 size={18} />}
                             Compartilhar Lote Completo (WhatsApp)
                           </button>
+                          <button
+                            type="button"
+                            className="btn-reenviar-nuvem"
+                            onClick={() => handleReenviarNuvem(condo)}
+                            disabled={!!reenviandoLote}
+                          >
+                            {reenviandoLote?.path === condo.pathFisico ? <Loader2 size={18} className="spin" /> : <CloudUpload size={18} />}
+                            {reenviandoLote?.path === condo.pathFisico
+                              ? (reenviandoLote.total ? `Reenviando ${reenviandoLote.feitas}/${reenviandoLote.total}` : 'Conferindo na nuvem...')
+                              : 'Reenviar fotos deste lote para a nuvem'}
+                          </button>
                         </div>
                       )}
                     </div>
+                    </React.Fragment>
                   ))}
                 </div>
               )}
@@ -773,25 +1035,28 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                 </div>
               ) : (
                 <div className="backup-list">
-                  {Object.values(
-                    onlinePhotos.reduce((acc, item) => {
-                      const nome = item.condominio_nome || 'Condomínio Desconhecido';
-                      const grupo = item.condominio_id || 'legado:' + nome;
-                      if (!acc[grupo]) acc[grupo] = { nome, pathFisico: 'online_' + grupo, arquivos: [] };
-                      acc[grupo].arquivos.push(item);
-                      return acc;
-                    }, Object.create(null))
-                  ).map((condo) => (
+                  {agruparFotosOnline(onlinePhotos).map((condo) => (
                     <div key={condo.pathFisico} className={`backup-item ${expandedCondoOnline === condo.pathFisico ? 'expanded' : ''}`}>
                       <div className="backup-item-header" onClick={() => toggleCondoOnline(condo.pathFisico)}>
                         <div className="backup-item-title">
                           {expandedCondoOnline === condo.pathFisico ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
-                          <span className="condo-name">{condo.nome}</span>
+                          <div className="condo-name-block">
+                            <span className="condo-name">{condo.nome}</span>
+                            <span className="condo-meta">
+                              {condo.mes !== 'sem-data' && <span className="badge-mes">{rotuloMesCurto(condo.mes)}</span>}
+                              {condo.ultima ? `Leituras até ${formatarDataFoto(condo.ultima)}` : ''}
+                            </span>
+                            <span className="lote-stats">
+                              <span className="lote-stat lote-stat-total"><Images size={13} /> {plural(condo.arquivos.length, 'foto', 'fotos')}</span>
+                              {condo.stats.agua > 0 && <span className="lote-stat lote-stat-agua" title="Fotos de água"><Droplet size={13} /> {condo.stats.agua}</span>}
+                              {condo.stats.gas > 0 && <span className="lote-stat lote-stat-gas" title="Fotos de gás"><Flame size={13} /> {condo.stats.gas}</span>}
+                              {condo.stats.energia > 0 && <span className="lote-stat lote-stat-energia" title="Fotos de energia"><Zap size={13} /> {condo.stats.energia}</span>}
+                              {condo.stats.enviadas > 0 && <span className="lote-stat lote-stat-enviada" title="Envio confirmado no uCondo"><BadgeCheck size={13} /> {condo.stats.enviadas} no uCondo</span>}
+                              {condo.stats.pendentes > 0 && <span className="lote-stat lote-stat-pendente"><Clock size={13} /> {plural(condo.stats.pendentes, 'pendente', 'pendentes')}</span>}
+                            </span>
+                          </div>
                         </div>
                         <div className="backup-item-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span className="backup-item-count">
-                            {condo.arquivos.length} foto(s)
-                          </span>
                           {condo.arquivos.every(podeExcluirFotoOnline) && <button
                             type="button"
                             onClick={(e) => {
@@ -820,7 +1085,11 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                                   className="online-photo-img-container" 
                                   style={{ position: 'relative', width: '100%', height: '100%', cursor: item.isPending ? 'default' : 'pointer', backgroundColor: item.isPending ? '#f8fafc' : 'transparent', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
                                   onClick={() => {
-                                    if (!item.isPending && item.foto_signed_url) {
+                                    if (!item.isPending && item.enviadaUcondo) {
+                                      const copia = copiaNoCelular(item);
+                                      if (copia) setFotoAmpliada(copia.dataUrl);
+                                      else customAlert('Esta foto já foi enviada ao uCondo e saiu da nuvem para liberar espaço. Neste celular não há cópia dela; a comprovação está no uCondo. Se foi tirada em outro aparelho, a cópia está no celular de quem tirou.', 'Foto já enviada ao uCondo');
+                                    } else if (!item.isPending && item.foto_signed_url) {
                                       setFotoAmpliada(item.foto_signed_url);
                                     } else if (!item.isPending) {
                                       console.warn(`Não é possível ampliar: sem signed URL (${item.id})`);
@@ -849,7 +1118,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                                         e.stopPropagation();
                                         handleShareWhatsAppOnline(item);
                                       }}
-                                      disabled={isSharing || !item.foto_signed_url}
+                                      disabled={isSharing || (!item.foto_signed_url && !(item.enviadaUcondo && copiaNoCelular(item)))}
                                       style={{
                                         position: 'absolute',
                                         top: '4px',
@@ -929,6 +1198,16 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         mensagem="Tem certeza que deseja excluir esta foto permanentemente? Essa ação não pode ser desfeita."
         textoCancelar="Cancelar"
         textoConfirmar="Excluir"
+      />
+
+      <ModalConfirmacaoDestrutiva
+        isOpen={!!analiseEspaco}
+        titulo="Liberar espaço"
+        mensagem={mensagemLiberarEspaco(analiseEspaco)}
+        textoCancelar="Cancelar"
+        textoConfirmar="Liberar"
+        onConfirm={handleConfirmarLiberarEspaco}
+        onCancel={() => setAnaliseEspaco(null)}
       />
 
       <ModalConfirmacaoDestrutiva

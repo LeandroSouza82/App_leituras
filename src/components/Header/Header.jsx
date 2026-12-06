@@ -38,6 +38,7 @@ const Header = ({
   onLogout,
   onNavigate,
   onOpenEquipe,
+  onOpenCapacidade,
 }) => {
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
   const [mostrarValor, setMostrarValor] = useState(() => {
@@ -253,6 +254,7 @@ const Header = ({
         onLogout={onLogout}
         onNavigate={onNavigate}
         onOpenEquipe={onOpenEquipe}
+        onOpenCapacidade={onOpenCapacidade}
       />
     </header>
   );

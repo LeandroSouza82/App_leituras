@@ -6,6 +6,7 @@ import {
   Camera,
   User,
   Users,
+  Gauge,
   ShieldCheck,
   Headset,
   Star,
@@ -27,7 +28,7 @@ import { Browser } from '@capacitor/browser';
 import { SUPPORT_URL, ROBOT_DASHBOARD_URL } from '../../config/publicUrls';
 import { version as appVersion } from '../../../package.json';
 
-const SideMenu = ({ isOpen, onClose, onLogout, onNavigate, onOpenEquipe }) => {
+const SideMenu = ({ isOpen, onClose, onLogout, onNavigate, onOpenEquipe, onOpenCapacidade }) => {
   const [isCameraModalOpen, setCameraModalOpen] = useState(false);
   const [isFeedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
@@ -119,6 +120,12 @@ const SideMenu = ({ isOpen, onClose, onLogout, onNavigate, onOpenEquipe }) => {
     {
       title: 'Sistema',
       items: [
+        ...(onOpenCapacidade ? [{
+          id: 'capacidade', label: 'Capacidade do servidor', icon: Gauge, onClick: () => {
+            onClose();
+            onOpenCapacidade();
+          },
+        }] : []),
         {
           id: 'ucondo',
           label: 'Envios para o uCondo',
