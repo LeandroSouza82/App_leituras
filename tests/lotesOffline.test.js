@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   interpretarPastaLote, resolverNomeCondominio, agruparFotosPorMes, ordenarLotes,
-  filtrarLotes, unidadeDoArquivo, normalizarMtime, rotuloMesCurto, gruposDoLote, contarServicos, plural,
+  filtrarLotes, unidadeDoArquivo, normalizarMtime, rotuloMesCurto, gruposDoLote, contarServicos, plural, agruparFotosOnline, mesBrasilia,
 } from '../src/utils/lotesOfflineUtils.js';
 
 test('pasta da virada mensal vira nome + mês, sem mostrar o uuid', () => {
@@ -63,4 +63,17 @@ test('conta fotos por serviço pelo nome do arquivo e pluraliza', () => {
   assert.deepEqual(c, { agua: 2, gas: 1, energia: 1 });
   assert.equal(plural(1, 'foto', 'fotos'), '1 foto');
   assert.equal(plural(24, 'foto', 'fotos'), '24 fotos');
+});
+
+test('Busca Online agrupa por condomínio + mês (Brasília), com contagens, mês mais recente primeiro', () => {
+  const g = agruparFotosOnline([
+    { condominio_nome: 'Solar da Pedra', data_leitura: '2026-12-03T15:00:00Z', servico: 'AGUA' },
+    { condominio_nome: 'Solar da Pedra', data_leitura: '2026-11-10T15:00:00Z', servico: 'GAS', enviadaUcondo: true },
+    { condominio_nome: 'Solar da Pedra', data_leitura: '2026-11-10T15:00:00Z', servico: 'AGUA', enviadaUcondo: true },
+    // 01/12 01:00 UTC ainda é 30/11 em Brasília
+    { condominio_nome: 'Solar da Pedra', data_leitura: '2026-12-01T01:00:00Z', servico: 'AGUA', isPending: true },
+  ]);
+  assert.deepEqual(g.map(x => [x.mes, x.arquivos.length]), [['2026-12', 1], ['2026-11', 3]]);
+  assert.deepEqual(g[1].stats, { agua: 2, gas: 1, energia: 0, enviadas: 2, pendentes: 1 });
+  assert.equal(mesBrasilia('2026-11-01T02:59:00Z'), '2026-10');
 });

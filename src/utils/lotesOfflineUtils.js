@@ -121,3 +121,39 @@ export const contarServicos = (arquivos = []) => {
 };
 
 export const plural = (n, singular, pluralTexto) => `${n} ${n === 1 ? singular : pluralTexto}`;
+
+/** Mês (AAAA-MM) de uma data no horário de Brasília (UTC-3), igual ao banco. */
+export const mesBrasilia = (iso) => {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const d = new Date(t - 3 * 60 * 60 * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/**
+ * Busca Online: agrupa por condomínio + mês da leitura, com contagens para o card.
+ * Meses mais recentes primeiro; dentro do mês, por nome.
+ */
+export const agruparFotosOnline = (itens = []) => {
+  const grupos = new Map();
+  for (const item of itens) {
+    const nome = item.condominio_nome || 'Condomínio Desconhecido';
+    const mes = mesBrasilia(item.data_leitura || item.created_at) || 'sem-data';
+    const chave = `${item.condominio_id || 'legado:' + nome}|${mes}`;
+    if (!grupos.has(chave)) {
+      grupos.set(chave, { chave, nome, mes, pathFisico: 'online_' + chave, arquivos: [],
+        stats: { agua: 0, gas: 0, energia: 0, enviadas: 0, pendentes: 0 }, ultima: 0 });
+    }
+    const g = grupos.get(chave);
+    g.arquivos.push(item);
+    const servico = String(item.servico || '').toUpperCase();
+    if (servico === 'AGUA') g.stats.agua++;
+    else if (servico === 'GAS') g.stats.gas++;
+    else if (servico === 'ENERGIA') g.stats.energia++;
+    if (item.enviadaUcondo) g.stats.enviadas++;
+    if (item.isPending) g.stats.pendentes++;
+    g.ultima = Math.max(g.ultima, Date.parse(item.data_leitura || item.created_at) || 0);
+  }
+  return [...grupos.values()].sort((a, b) =>
+    (a.mes === 'sem-data') - (b.mes === 'sem-data') || b.mes.localeCompare(a.mes) || a.nome.localeCompare(b.nome, 'pt-BR'));
+};
