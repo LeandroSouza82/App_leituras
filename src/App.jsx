@@ -35,6 +35,7 @@ import AutoSyncIndicator from './components/AutoSyncIndicator/AutoSyncIndicator'
 import TransferenciasUcondo from './components/TransferenciasUcondo/TransferenciasUcondo';
 import { iniciarObservadorRede } from './services/syncService';
 import BackupFotosMenu from './components/BackupFotosMenu/BackupFotosMenu';
+import CapacidadeServidorModal from './components/CapacidadeServidor/CapacidadeServidorModal';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { logoutGoogleNativo } from './services/googleAuthService';
@@ -51,6 +52,7 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
   const [showAReceberModal, setShowAReceberModal] = useState(false);
   const [showBackupFotosModal, setShowBackupFotosModal] = useState(false);
   const [showEquipe, setShowEquipe] = useState(false);
+  const [showCapacidade, setShowCapacidade] = useState(false);
   const [administradorEquipeId, setAdministradorEquipeId] = useState(null);
   const [focarAtrasadoAuto, setFocarAtrasadoAuto] = useState(false);
   const [focoLeituraTipo, setFocoLeituraTipo] = useState('atrasadas');
@@ -364,6 +366,7 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
               onLogout={onLogout}
               onNavigate={setAbaAtiva}
               onOpenEquipe={podeAdministrarEquipe ? () => setShowEquipe(true) : null}
+              onOpenCapacidade={podeAdministrarEquipe ? () => setShowCapacidade(true) : null}
             />
             <div className="dashboard-body">
               <p className="dashboard-section-label">Ações</p>
@@ -480,6 +483,9 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
       <Toast {...toast} onClose={dismissToast} />
       {showEquipe && podeAdministrarEquipe && (
         <Equipes userId={userId} onClose={() => setShowEquipe(false)} />
+      )}
+      {podeAdministrarEquipe && (
+        <CapacidadeServidorModal isOpen={showCapacidade} onClose={() => setShowCapacidade(false)} />
       )}
       <BackupFotosMenu 
         isOpen={showBackupFotosModal} 
