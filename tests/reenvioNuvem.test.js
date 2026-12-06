@@ -40,3 +40,29 @@ test('reenvia só o que saiu da nuvem, no mesmo caminho, e marca como restaurada
   assert.equal(r.reenviadas, 1);
   assert.equal(r.jaNaNuvem, 1);
 });
+
+test('busca só o condomínio e o mês exato do lote; sem achar pelo nome, tenta o mês inteiro', async () => {
+  const chamadas = [];
+  const doSolar = { id: '9', condominio_nome: 'Solar da Pedra', data_leitura: '2026-10-09T21:01:26Z', foto_url: URL('leituras/0047a80f_AptoUnico-0504_GAS.jpg') };
+  const svc = (porNome) => criarReenvioNuvem({
+    buscarLeituras: async (args) => { chamadas.push(args); return args.condominioNome ? porNome : [doSolar]; },
+    statusRemovidas: async (c) => new Set(c),
+    lerArquivo: async () => 'x',
+    enviarArquivo: async () => {},
+    marcarRestauradas: async (c) => c.length,
+  });
+  const lote = {
+    nome: 'Solar da Pedra', base: 'Solar_da_Pedra', arquivo: true, mesArquivado: '2026-10',
+    pathFisico: 'Solar_da_Pedra_2026-10_e750e8e5-1a2b-4c3d-8e9f-0a1b2c3d4e5f',
+    arquivos: [{ name: 'AptoUnico-0504_GAS.jpg', path: 'Backups/x/AptoUnico-0504_GAS.jpg' }],
+  };
+  const r1 = await svc([doSolar]).reenviarLote(lote);
+  assert.equal(r1.reenviadas, 1);
+  assert.deepEqual(chamadas[0], { inicio: '2026-10-01T03:00:00.000Z', fim: '2026-11-01T03:00:00.000Z', condominioNome: 'Solar da Pedra' });
+  assert.equal(chamadas.length, 1);
+  chamadas.length = 0;
+  const r2 = await svc([]).reenviarLote(lote);
+  assert.equal(r2.reenviadas, 1);
+  assert.equal(chamadas.length, 2);
+  assert.equal(chamadas[1].condominioNome, undefined);
+});

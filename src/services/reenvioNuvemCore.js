@@ -55,7 +55,8 @@ export const casarFotosComLeituras = ({ fotos, leituras, base, mes }) => {
 };
 
 export const criarReenvioNuvem = ({
-  buscarLeituras,    // async ({ inicio, fim }) => [{ id, condominio_nome, data_leitura, foto_url }]
+  buscarLeituras,    // async ({ inicio, fim, condominioNome }) => [{ id, condominio_nome, data_leitura, foto_url }]
+                     // (deve paginar; condominioNome é filtro opcional por nome exato, sem diferenciar maiúsculas)
   statusRemovidas,   // async (caminhos) => Set(caminhos removidos da nuvem)
   lerArquivo,        // async (path) => base64
   enviarArquivo,     // async (caminho, base64) => void (upsert no mesmo caminho)
@@ -78,11 +79,16 @@ export const criarReenvioNuvem = ({
     const semLeitura = [];
     for (const [mes, fotosDoMes] of grupos) {
       const [ano, m] = mes.split('-').map(Number);
-      // Janela folgada (mês anterior ao seguinte) e o filtro exato por mês fica no casamento.
-      const inicio = new Date(Date.UTC(ano, m - 2, 1)).toISOString();
-      const fim = new Date(Date.UTC(ano, m + 1, 1)).toISOString();
-      const leituras = await buscarLeituras({ inicio, fim });
-      const r = casarFotosComLeituras({ fotos: fotosDoMes, leituras, base, mes });
+      // Mês exato no horário de Brasília (00:00 = 03:00 UTC).
+      const inicio = new Date(Date.UTC(ano, m - 1, 1, 3)).toISOString();
+      const fim = new Date(Date.UTC(ano, m, 1, 3)).toISOString();
+      let r = casarFotosComLeituras({
+        fotos: fotosDoMes,
+        leituras: lote.nome ? await buscarLeituras({ inicio, fim, condominioNome: lote.nome }) : [],
+        base, mes,
+      });
+      // Nome do cartão diferente do cadastro (ex.: sem acento): tenta o mês inteiro, sem filtro de nome.
+      if (r.casadas.length === 0) r = casarFotosComLeituras({ fotos: fotosDoMes, leituras: await buscarLeituras({ inicio, fim }), base, mes });
       casadas.push(...r.casadas);
       semLeitura.push(...r.semLeitura);
     }

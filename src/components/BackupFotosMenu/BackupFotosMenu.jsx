@@ -12,7 +12,7 @@ import { filesystemService } from '../../services/filesystemService';
 import { readFilaSync, sincronizarFilaEmBackground } from '../../services/syncService';
 import { exportarFotosCondominioZip } from '../../services/fotoExportService';
 import { limpezaFotosService } from '../../services/limpezaFotosService.js';
-import { formatarBytes } from '../../services/limpezaFotosCore.js';
+import { formatarBytes, mensagemNadaParaLiberar } from '../../services/limpezaFotosCore.js';
 import { reenvioNuvemService, statusFotosRemovidas } from '../../services/reenvioNuvemService.js';
 import { caminhoDoFotoUrl, nomeLocalLimpo } from '../../services/reenvioNuvemCore.js';
 import {
@@ -459,11 +459,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         onProgresso: ({ feitas, total }) => setProgressoEspaco({ etapa: 'Verificando', feitas, total }),
       });
       if (analise.candidatos.length === 0) {
-        const motivo = analise.nuvemIndisponivel
-          ? 'Sem conexão com a nuvem agora. Nada foi apagado; tente de novo com internet.'
-          : analise.antigasNoAparelho > 0
-            ? `Nada para liberar agora. Há ${analise.antigasNoAparelho} foto(s) de meses antigos no aparelho, mas nenhuma pôde ser confirmada como idêntica à da nuvem${analise.protegidas ? ` (${analise.protegidas} ainda pendente(s) ou em uso)` : ''}. Elas foram mantidas.`
-            : 'Nada para liberar: o aparelho só tem fotos do mês atual e do mês passado, que são mantidas.';
+        const motivo = mensagemNadaParaLiberar(analise);
         await customAlert(motivo, 'Liberar espaço');
         return;
       }

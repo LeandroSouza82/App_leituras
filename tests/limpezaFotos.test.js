@@ -287,3 +287,34 @@ test('regra uCondo: foto pendente fica e sem internet nada sai', async () => {
   assert.equal(off.candidatos.length, 0);
   assert.equal(off.nuvemIndisponivel, true);
 });
+
+test('ciclo atual em andamento não prende a cópia antiga do mesmo apartamento (caso São Bento)', async () => {
+  const { mensagemNadaParaLiberar } = await import('../src/services/limpezaFotosCore.js');
+  // Dezembro em andamento: o app guarda foto_path do lote atual com o MESMO nome da cópia de outubro.
+  const storage = criarStorage({ 'foto_path_c9_A101_agua': 'Backups/S_o_Bento/AptoA-101_AGUA.jpg' });
+  const fs = criarFs({
+    'Backups/S_o_Bento/AptoA-101_AGUA.jpg': b64('dezembro'),
+    [`Backups/S_o_Bento_2026-10_${UUID}/AptoA-101_AGUA.jpg`]: b64('outubro'),
+    [`Backups/Aquarela_2026-10_${UUID}/AptoA-101_GAS.jpg`]: b64('outubro aquarela'),
+  });
+  const dias = (n) => new Date(AGORA - n * 86400000).toISOString();
+  const svc = criarLimpezaFotos({
+    arquivos: fs, directory: 'DATA', storage, chavesFilas: ['fila_sync_auto'],
+    consultarNuvem: async () => [], confirmarStorage: async () => new Set(),
+    consultarEnviosUcondo: async () => [
+      { condominio_nome: 'São Bento', servico: 'AGUA', mes: '2026-10', confirmado_em: dias(61) },
+      { condominio_nome: 'Aquarela', servico: 'GAS', mes: '2026-10', confirmado_em: dias(58) },
+    ],
+    agora: () => AGORA,
+  });
+  const a = await svc.analisar();
+  assert.deepEqual(a.candidatos.map(c => c.path), [`Backups/S_o_Bento_2026-10_${UUID}/AptoA-101_AGUA.jpg`]);
+  assert.equal(a.protegidas, 0);
+  assert.equal(a.ucondo.aguardando, 1);
+  // A foto do mês atual (exata do foto_path) continua intocável.
+  await svc.liberar(a.candidatos);
+  assert.ok(fs.fs.has('Backups/S_o_Bento/AptoA-101_AGUA.jpg'));
+  const msg = mensagemNadaParaLiberar({ ...a, candidatos: [] });
+  assert.match(msg, /1 já foram enviadas ao uCondo e ficam 60 dias/);
+  assert.match(msg, /a partir de 06\/12/);
+});

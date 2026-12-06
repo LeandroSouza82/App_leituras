@@ -75,10 +75,9 @@ export const montarProtecao = (storage, chavesFilas) => {
     if (!key?.startsWith('foto_path_')) continue;
     const valor = storage.getItem(key);
     if (!valor) continue;
-    const limpo = String(valor).replace(/\\/g, '/');
-    caminhos.add(limpo);
-    const partes = limpo.split('/');
-    if (partes[0] === PASTA_BACKUPS && partes.length >= 3) pares.add(`${partes[1]}|${partes[partes.length - 1]}`);
+    // Só o caminho exato: o ciclo ativo aponta para o lote atual, nunca para a cópia da virada
+    // (que tem o mesmo nome de arquivo e não pode ficar "em uso" por isso).
+    caminhos.add(String(valor).replace(/\\/g, '/'));
   }
 
   for (const chave of chavesFilas) {
@@ -196,13 +195,14 @@ export const criarLimpezaFotos = ({
     const protegida = montarProtecao(storage, chavesFilas);
     const mesLimite = mesAnteriorDe(agora());
     const candidatos = [];
-    let protegidas = 0;
+    const protegidasSet = new Set();
     let nuvemIndisponivel = false;
+    const ucondo = { aguardando: 0, proximaLiberacao: null, semConfirmacao: 0 };
 
     // 1. Arquivos de meses antigos já confirmados na nuvem.
     const antigos = fotos.filter(f => f.arquivo && f.mesArquivado < mesLimite);
     const antigosLivres = antigos.filter(f => {
-      if (protegida(f)) { protegidas++; return false; }
+      if (protegida(f)) { protegidasSet.add(f.path); return false; }
       return true;
     });
     if (usarNuvem && antigosLivres.length > 0) {
@@ -282,8 +282,14 @@ export const criarLimpezaFotos = ({
             const servico = servicoDoArquivo(f.nome);
             if (!servico) continue;
             const confirmado = confirmacoes.get(`${f.base}|${servico}|${f.mesArquivado}`);
-            if (!confirmado || confirmado > limite) continue;
-            if (protegida(f)) { protegidas++; continue; }
+            if (!confirmado) { ucondo.semConfirmacao++; continue; }
+            if (confirmado > limite) {
+              ucondo.aguardando++;
+              const libera = confirmado + diasCelular * DIA_MS;
+              if (!ucondo.proximaLiberacao || libera < ucondo.proximaLiberacao) ucondo.proximaLiberacao = libera;
+              continue;
+            }
+            if (protegida(f)) { protegidasSet.add(f.path); continue; }
             candidatos.push({ ...f, motivo: 'ucondo', hash: null, confirmadoEm: confirmado });
           }
         }
@@ -303,7 +309,7 @@ export const criarLimpezaFotos = ({
         const copias = (arquivadasPorBase.get(f.base) || [])
           .filter(a => !jaCandidata.has(a.path) && a.bytes === f.bytes && a.nome.replace(/^\d+_(?=Apto)/, '') === f.nome);
         if (copias.length === 0) continue;
-        if (protegida(f)) { protegidas++; continue; }
+        if (protegida(f)) { protegidasSet.add(f.path); continue; }
         pares.push({ f, copias });
       }
       total += pares.length;
@@ -331,7 +337,9 @@ export const criarLimpezaFotos = ({
       porMotivo: { nuvem: resumo('nuvem'), ucondo: resumo('ucondo'), duplicada: resumo('duplicada') },
       enviosConsultados,
       antigasNoAparelho: antigos.length,
-      protegidas,
+      arquivadasNoAparelho: fotos.filter(f => f.arquivo).length,
+      ucondo,
+      protegidas: protegidasSet.size,
       nuvemIndisponivel,
     };
   };
@@ -396,4 +404,23 @@ export const formatarBytes = (b) => {
   if (n < 1024 * 1024) return `${Math.max(0, Math.round(n / 1024))} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0).replace('.', ',')} MB`;
   return `${(n / 1024 / 1024 / 1024).toFixed(1).replace('.', ',')} GB`;
+};
+
+const dataCurta = (ms) => {
+  const d = new Date(ms);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/** Texto do "Nada para liberar", explicando por que cada grupo de fotos ficou no aparelho. */
+export const mensagemNadaParaLiberar = (a) => {
+  if (a.nuvemIndisponivel) return 'Sem conexão com a nuvem agora. Nada foi apagado; tente de novo com internet.';
+  if (!a.arquivadasNoAparelho) return 'Nada para liberar: o aparelho só tem os lotes atuais dos condomínios, que são mantidos.';
+  const linhas = [`Nada para liberar agora. Das ${a.arquivadasNoAparelho} foto(s) arquivadas no aparelho:`];
+  if (a.ucondo?.aguardando) {
+    linhas.push(`• ${a.ucondo.aguardando} já foram enviadas ao uCondo e ficam 60 dias no celular` +
+      (a.ucondo.proximaLiberacao ? ` (as primeiras saem a partir de ${dataCurta(a.ucondo.proximaLiberacao)}).` : '.'));
+  }
+  if (a.ucondo?.semConfirmacao) linhas.push(`• ${a.ucondo.semConfirmacao} não têm envio confirmado ao uCondo e ficam guardadas.`);
+  if (a.protegidas) linhas.push(`• ${a.protegidas} aguardam envio para a nuvem e ficam protegidas.`);
+  return linhas.join('\n');
 };

@@ -15,16 +15,25 @@ export const statusFotosRemovidas = async (caminhos) => {
 };
 
 export const reenvioNuvemService = criarReenvioNuvem({
-  buscarLeituras: async ({ inicio, fim }) => {
-    const { data, error } = await supabase
-      .from('leituras_detalhes')
-      .select('id, condominio_nome, data_leitura, foto_url')
-      .gte('data_leitura', inicio)
-      .lt('data_leitura', fim)
-      .neq('foto_url', '')
-      .limit(5000);
-    if (error) throw error;
-    return data || [];
+  // A API devolve no máximo 1000 linhas por consulta: pagina até acabar.
+  buscarLeituras: async ({ inicio, fim, condominioNome }) => {
+    const linhas = [];
+    for (let de = 0; ; de += 1000) {
+      let q = supabase
+        .from('leituras_detalhes')
+        .select('id, condominio_nome, data_leitura, foto_url')
+        .gte('data_leitura', inicio)
+        .lt('data_leitura', fim)
+        .neq('foto_url', '')
+        .order('id', { ascending: true })
+        .range(de, de + 999);
+      if (condominioNome) q = q.ilike('condominio_nome', condominioNome.replace(/[%_\\]/g, (c) => `\\${c}`));
+      const { data, error } = await q;
+      if (error) throw error;
+      linhas.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+    return linhas;
   },
   statusRemovidas: statusFotosRemovidas,
   lerArquivo: async (path) => (await Filesystem.readFile({ path, directory: Directory.Data })).data,
