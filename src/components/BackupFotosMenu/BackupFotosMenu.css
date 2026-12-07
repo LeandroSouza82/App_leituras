@@ -497,6 +497,7 @@
 .lote-stat-gas { background: #ffedd5; color: #c2410c; }
 .lote-stat-energia { background: #fef9c3; color: #a16207; }
 .lote-stat-pendente { background: #fef3c7; color: #92400e; font-weight: 600; }
+.lote-stat-enviado { background: #dcfce7; color: #166534; font-weight: 600; }
 .backup-item-header .backup-item-actions { flex-shrink: 0; margin-left: 8px; }
 
 /* ===== Reenvio para a nuvem e fotos já enviadas ao uCondo ===== */

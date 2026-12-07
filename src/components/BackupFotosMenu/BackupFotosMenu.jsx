@@ -5,11 +5,12 @@ import React, { useState, useEffect } from 'react';
 import { Filesystem, Directory } from '../../services/arquivosOffline.js';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
-import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload, HardDrive, Droplet, Flame, Zap, Images, BadgeCheck, Smartphone } from 'lucide-react';
+import { X, Folder, Image as ImageIcon, Share2, ChevronDown, ChevronRight, Loader2, RefreshCw, Trash2, Search, Cloud, Clock, CloudUpload, HardDrive, Droplet, Flame, Zap, Images, BadgeCheck, Smartphone, CheckCircle2 } from 'lucide-react';
 import { buscarCondominios } from '../../services/condominioService';
 import { supabase } from '../../services/supabase';
 import { filesystemService } from '../../services/filesystemService';
 import { readFilaSync, sincronizarFilaEmBackground } from '../../services/syncService';
+import { recontarPendentes, agruparChamadas, manterSeloEnviado } from '../../utils/pendentesLote.js';
 import { exportarFotosCondominioZip } from '../../services/fotoExportService';
 import { limpezaFotosService } from '../../services/limpezaFotosService.js';
 import { formatarBytes, mensagemNadaParaLiberar } from '../../services/limpezaFotosCore.js';
@@ -295,6 +296,28 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     return () => window.removeEventListener('leiturasAtualizadas', handleLeiturasUpdated);
   }, [isOpen, activeTab]);
 
+  // Pendentes ao vivo: a fila avisa a cada foto que sai dela (offline_queue_updated).
+  // Só reconta com a fila do aparelho; não relê as fotos do disco nem usa a rede.
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'offline') return undefined;
+    const recontar = agruparChamadas(() => {
+      let fila;
+      try { fila = readFilaSync(); } catch { return; } // fila ilegível: mantém o que está na tela
+      setCondominios(prev => recontarPendentes(prev, fila, itemFilaPertenceAoArquivo));
+    }, 300);
+    const aoVoltarParaOApp = () => { if (document.visibilityState === 'visible') recontar(); };
+    const aoTerminarEnvio = (e) => { if (e.detail?.syncing === false) recontar(); };
+    window.addEventListener('offline_queue_updated', recontar);
+    window.addEventListener('syncStatus', aoTerminarEnvio);
+    document.addEventListener('visibilitychange', aoVoltarParaOApp);
+    return () => {
+      recontar.cancelar();
+      window.removeEventListener('offline_queue_updated', recontar);
+      window.removeEventListener('syncStatus', aoTerminarEnvio);
+      document.removeEventListener('visibilitychange', aoVoltarParaOApp);
+    };
+  }, [isOpen, activeTab]);
+
   // ================= Offline Functions =================
   const handleSincronizacaoManual = async () => {
     setSincronizando(true);
@@ -415,7 +438,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
       );
 
       const resultadosFinais = ordenarLotes(pastasEncontradas.filter(Boolean));
-      setCondominios(resultadosFinais);
+      setCondominios(prev => manterSeloEnviado(prev, resultadosFinais));
 
     } catch (e) {
       console.error('[BackupFotosMenu] Erro geral na leitura das pastas:', e);
@@ -917,6 +940,9 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
                                   )}
                                   {condo.pendentes > 0 && (
                                     <span className="lote-stat lote-stat-pendente"><Clock size={13} /> {plural(condo.pendentes, 'pendente', 'pendentes')}</span>
+                                  )}
+                                  {condo.pendentes === 0 && condo.recemEnviado && (
+                                    <span className="lote-stat lote-stat-enviado" role="status"><CheckCircle2 size={13} /> Tudo enviado</span>
                                   )}
                                 </span>
                               );
