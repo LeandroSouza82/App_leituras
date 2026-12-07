@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { getCurrentMonthKey } from '../utils/mesLeituras';
+import { mesesAdianteDoCampo } from '../utils/mesUcondo.js';
 import { mapaDePessoas, nomeDeQuemConcluiu } from '../utils/autoriaEquipe';
 
 // Extrai o primeiro número de um texto de dia (ex: "7 a 10" → 7, "Variado" → null)
@@ -53,6 +54,7 @@ const toApplicationCondominio = (row, mesReferencia = getCurrentMonthKey(), comp
     compartilhado,
     nome: row.nome,
     nome_ucondo: row.nome_ucondo || null,
+    lancaAdiantadoUcondo: Number(row.ucondo_meses_adiante) === 1,
     data: row.created_at || new Date().toISOString(),
     apartamentos: Number(row.apartamentos || 0),
     valor: compartilhado && row.valor == null ? null : Number(row.valor || 0),
@@ -196,6 +198,10 @@ export const atualizarCondominio = async (id, condominioData, { compartilhado = 
     }
     if (condominioData.longitude !== undefined) {
       payload.longitude = condominioData.longitude === null ? null : Number(condominioData.longitude);
+    }
+    // Regra de lançamento no uCondo: só o dono do condomínio altera.
+    if (!compartilhado && condominioData.lancaAdiantadoUcondo !== undefined) {
+      payload.ucondo_meses_adiante = mesesAdianteDoCampo(condominioData.lancaAdiantadoUcondo === true);
     }
     
     if (compartilhado) {

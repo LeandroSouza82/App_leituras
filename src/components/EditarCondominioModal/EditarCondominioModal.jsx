@@ -37,6 +37,7 @@ const buildFormState = (condominio) => ({
   contatoSindico: condominio?.contatoSindico || '',
   latitude: condominio?.latitude ?? null,
   longitude: condominio?.longitude ?? null,
+  lancaAdiantadoUcondo: condominio?.lancaAdiantadoUcondo === true ? 'sim' : 'nao',
 });
 
 const EditarCondominioModal = ({ isOpen, onClose, condominio, onSave, modo = 'cadastro' }) => {
@@ -176,6 +177,7 @@ const EditarCondominioModal = ({ isOpen, onClose, condominio, onSave, modo = 'ca
       endereco: form.endereco.trim(),
       instrucoesAcesso: form.instrucoesAcesso.trim(),
       contatoSindico: form.contatoSindico.trim(),
+      ...(!compartilhado ? { lancaAdiantadoUcondo: form.lancaAdiantadoUcondo === 'sim' } : {}),
     };
 
     const alteracoes = compartilhado
@@ -273,6 +275,14 @@ const EditarCondominioModal = ({ isOpen, onClose, condominio, onSave, modo = 'ca
             <span>Contato / Telefone do Síndico</span>
             <input name="contatoSindico" value={form.contatoSindico} onChange={handleChange} placeholder="(11) 99999-9999" />
           </label>
+
+          {!compartilhado && <label className="field field-full">
+            <span>Mês de lançamento no uCondo</span>
+            <select name="lancaAdiantadoUcondo" value={form.lancaAdiantadoUcondo} onChange={handleChange}>
+              <option value="nao">Mesmo mês da coleta</option>
+              <option value="sim">Um mês à frente (coleta de dezembro entra em janeiro)</option>
+            </select>
+          </label>}
 
           {form.latitude != null && form.longitude != null && (
             <button

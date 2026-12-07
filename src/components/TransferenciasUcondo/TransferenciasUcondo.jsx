@@ -10,6 +10,8 @@ import { lerEnvios, progressoTransferencia, separarHistoricoTransferencias } fro
 import { consultarEnviosUcondo, processarEnviosUcondo } from '../../services/ucondoTransferService';
 import { mapaDePessoas, nomeDeQuemEnviou } from '../../utils/autoriaEquipe';
 import { continuarEnvioUcondo, retomarEnvioUcondo } from '../../services/ucondoResumeService';
+import { responderSugestaoMes } from '../../services/ucondoMesService';
+import SugestaoMesUcondo from '../SugestaoMesUcondo/SugestaoMesUcondo';
 import {
   getDefaultPosition,
   calculateSnapPosition,
@@ -162,6 +164,7 @@ export default function TransferenciasUcondo({ userId }) {
     ...progressoTransferencia(p, remotos.trabalhos, remotos.lotes.find(l => l.id === p.solicitacao_id),
       Date.now(), remotos.confirmacoes?.filter(c => c.transferencia_id === p.id)),
     podeContinuar: continuaveis.has(p.id),
+    sugestaoMes: (remotos.sugestoesMes || []).find(s => s.transferencia_id === p.id) || null,
     erroPedido: p.mensagem,
     enviadoPor: nomeDeQuemEnviou(p, userId, nomesEquipe),
     remoto: true,
@@ -533,6 +536,27 @@ export default function TransferenciasUcondo({ userId }) {
     }
   }, [userId]);
 
+  // Resposta à pergunta "mês já lançado; lançar no seguinte?". Ao aceitar, o servidor
+  // muda o mês dos trabalhos e o envio é retomado pelo mesmo fluxo do botão.
+  const handleResponderMes = useCallback(async (card, { aceitar, sempre }) => {
+    if (retomandoRef.current) return;
+    retomandoRef.current = true;
+    setRetomandoId(card.id);
+    setFeedbackRetomada(null);
+    try {
+      await responderSugestaoMes({ userId, sugestaoId: card.sugestaoMes?.id, aceitar, sempre });
+      if (aceitar && (card.falhou || card.podeContinuar)) {
+        const acao = !card.falhou && card.podeContinuar ? continuarEnvioUcondo : retomarEnvioUcondo;
+        const res = await acao({ userId, card });
+        setFeedbackRetomada({ tipo: 'sucesso', texto: res.mensagem });
+      }
+    } finally {
+      retomandoRef.current = false;
+      setRetomandoId(null);
+      await atualizarRef.current?.();
+    }
+  }, [userId]);
+
   useEffect(() => {
     const dialog = avisoConcluidoRef.current;
     if (avisoConcluido && dialog && !dialog.open) dialog.showModal();
@@ -791,9 +815,15 @@ export default function TransferenciasUcondo({ userId }) {
                             Leituras e fotos sincronizadas: <strong>{card.sincronizadas} de {card.total}</strong>
                           </p>
                         )}
-                        <p className="ucondo-transferencia-detalhe">
-                          {(!card.bloqueiaRetomada && card.falhou && card.erroPedido) || card.detalhe}
-                        </p>
+                        {card.sugestaoMes ? (
+                          <SugestaoMesUcondo nome={card.nome} sugestao={card.sugestaoMes}
+                            ocupado={retomandoId !== null}
+                            onResponder={(resposta) => handleResponderMes(card, resposta)} />
+                        ) : (
+                          <p className="ucondo-transferencia-detalhe">
+                            {(!card.bloqueiaRetomada && card.falhou && card.erroPedido) || card.detalhe}
+                          </p>
+                        )}
                         {card.completo && (
                           <p className="ucondo-envio-concluido" role="status">
                             <CheckCircle2 size={18} aria-hidden="true" />
@@ -817,7 +847,7 @@ export default function TransferenciasUcondo({ userId }) {
                             Último sinal do robô: {new Date(card.atualizadoEm).toLocaleTimeString('pt-BR')}
                           </p>
                         )}
-                        {(card.falhou || card.podeContinuar) && !card.completo && !card.bloqueiaRetomada && (
+                        {(card.falhou || card.podeContinuar) && !card.completo && !card.bloqueiaRetomada && !card.sugestaoMes && (
                           <div className="ucondo-retomada-bloco">
                             <button
                               type="button"

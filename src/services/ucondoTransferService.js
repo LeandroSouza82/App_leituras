@@ -136,16 +136,21 @@ export const consultarEnviosUcondo = async userId => {
   const lotes = [...new Set(pedidos.data.map(p => p.solicitacao_id).filter(Boolean))];
   const despachados = pedidos.data.filter(p => p.status === 'despachada' && p.solicitacao_id).map(p => p.id);
   const pedidoIds = pedidos.data.map(p => p.id);
-  const [trabalhos, solicitacoes, continuaveis, confirmacoes] = await Promise.all([
+  const [trabalhos, solicitacoes, continuaveis, confirmacoes, sugestoes] = await Promise.all([
     ids.length ? client.from('automacoes_fila').select('id,user_id,servico,status,total_unidades,erros,pendencias,heartbeat_at,resultado_mensagem').in('id',ids) : { data: [] },
     lotes.length ? client.from('solicitacoes_lote').select('id,status').in('id',lotes) : { data: [] },
     despachados.length ? client.rpc('envios_ucondo_continuaveis', { p_transferencia_ids: despachados }) : { data: [] },
     pedidoIds.length ? client.rpc('confirmacoes_envios_ucondo_v2', { p_transferencia_ids: pedidoIds }) : { data: [] },
+    // "Mês já lançado no uCondo": perguntas pendentes do robô. Servidor antigo: sem perguntas.
+    pedidoIds.length ? Promise.resolve().then(() => client.from('ucondo_sugestoes_mes')
+      .select('id,transferencia_id,periodo_lancado,periodo_sugerido')
+      .in('transferencia_id', pedidoIds).eq('status', 'pendente')).catch(() => ({ data: [] })) : { data: [] },
   ]);
   assertActive();
   if (trabalhos.error || solicitacoes.error || confirmacoes.error) throw trabalhos.error || solicitacoes.error || confirmacoes.error;
   return { pedidos: pedidos.data, trabalhos: trabalhos.data, lotes: solicitacoes.data,
     continuaveis: Array.isArray(continuaveis.data) ? continuaveis.data : [],
     confirmacoes: Array.isArray(confirmacoes.data) ? confirmacoes.data : [],
+    sugestoesMes: !sugestoes?.error && Array.isArray(sugestoes?.data) ? sugestoes.data : [],
     pessoas: !pessoas?.error && Array.isArray(pessoas?.data) ? pessoas.data : [] };
 };
