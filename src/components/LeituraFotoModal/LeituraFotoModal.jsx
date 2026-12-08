@@ -26,6 +26,7 @@ import { obterServicosAtivos } from '../../utils/servicosCondominio';
 import { cicloMensalService, cicloJaFinalizado } from '../../services/cicloMensalService';
 import { getCurrentMonthKey } from '../../utils/mesLeituras';
 import { registrarEnvioUcondo } from '../../services/ucondoTransferService';
+import { mesLancamentoUcondo, rotuloMes } from '../../utils/mesUcondo.js';
 import './LeituraFotoModal.css';
 
 // Helper de sanitização resiliente a acentos para nomes de diretórios/arquivos
@@ -1869,6 +1870,11 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
                 disabled={unidadesConcluidasCount === 0 || isProcessing}>
                 <Upload size={18} /> Enviar para o uCondo
               </button>
+              {leitura.lancaAdiantadoUcondo && (
+                <p className="aviso-mes-ucondo">
+                  Lança adiantado: estas leituras entram no uCondo em {rotuloMes(mesLancamentoUcondo(leitura?.mesReferencia || getCurrentMonthKey(), true))}.
+                </p>
+              )}
               {avisoEnvioUcondo?.condominioId === leitura.id && <p role="status">{avisoEnvioUcondo.mensagem}</p>}
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button

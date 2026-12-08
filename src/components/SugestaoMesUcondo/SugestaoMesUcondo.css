@@ -1,0 +1,21 @@
+.sugestao-mes-ucondo {
+  margin: 10px 0 4px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  font-size: 0.9rem;
+}
+.sugestao-mes-ucondo p { margin: 0 0 6px; }
+.sugestao-mes-titulo { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.sugestao-mes-sempre { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 600; }
+.sugestao-mes-sempre input { width: 18px; height: 18px; }
+.sugestao-mes-erro { color: #b91c1c; font-weight: 600; }
+.sugestao-mes-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.sugestao-mes-acoes button {
+  border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 700; cursor: pointer;
+}
+.sugestao-mes-sim { background: #1d4ed8; color: #fff; }
+.sugestao-mes-nao { background: #e2e8f0; color: #1e293b; }
+.sugestao-mes-acoes button:disabled { opacity: 0.6; cursor: default; }

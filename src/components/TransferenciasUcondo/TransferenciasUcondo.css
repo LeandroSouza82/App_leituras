@@ -456,6 +456,16 @@
   cursor: pointer;
 }
 
+.aviso-mes-ucondo {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 .btn-enviar-ucondo:disabled {
   background: #718b83;
   cursor: default;
