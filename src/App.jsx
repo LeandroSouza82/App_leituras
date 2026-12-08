@@ -22,7 +22,8 @@ import Toast, { useToast } from './components/Toast/Toast';
 import Perfil from './pages/Perfil/Perfil';
 import Login from './components/Login';
 import AceitarConvite from './components/Equipes/AceitarConvite';
-import { conviteJaEncerrado, marcarConviteEncerrado, ouvirConvitesAndroid, TOKEN_CONVITE } from './services/conviteEquipe';
+import { marcarConviteEncerrado, ouvirConvitesAndroid } from './services/conviteEquipe';
+import { guardarConvitePendente, lerConvitePendente, limparConvitePendente } from './services/convitePendente';
 import OnboardingApresentacao from './components/OnboardingApresentacao/OnboardingApresentacao';
 import LegalConsentGate from './components/LegalConsentGate/LegalConsentGate';
 import NotificationPermissionGate from './components/NotificationPermissionGate/NotificationPermissionGate';
@@ -497,7 +498,6 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
   );
 };
 
-const CHAVE_CONVITE_PENDENTE = 'fast_leituras_convite_pendente';
 
 async function limparNotificacoesDaConta() {
   if (!Capacitor.isNativePlatform()) return;
@@ -510,10 +510,8 @@ async function limparNotificacoesDaConta() {
 }
 
 const App = () => {
-  const [convite, setConvite] = useState(() => {
-    const salvo = localStorage.getItem(CHAVE_CONVITE_PENDENTE);
-    return TOKEN_CONVITE.test(salvo || '') ? salvo : null;
-  });
+  // Pode ter sido guardado na inicialização (main.jsx), antes da atualização obrigatória.
+  const [convite, setConvite] = useState(() => lerConvitePendente());
   const [abrirLeituras, setAbrirLeituras] = useState(false);
   const [session, setSession] = useState(null);
   const [erroContaOffline, setErroContaOffline] = useState(null);
@@ -708,19 +706,15 @@ const App = () => {
     return true;
   }, [session?.user?.id]);
 
-  const receberConvite = useCallback((token) => {
-    if (!TOKEN_CONVITE.test(token || '')) return;
-    localStorage.setItem(CHAVE_CONVITE_PENDENTE, token);
-    setConvite(token);
+  const receberConvite = useCallback((token, origem = 'link') => {
+    if (guardarConvitePendente(token, origem)) setConvite(token);
   }, []);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    return ouvirConvitesAndroid(CapacitorApp, (token, origem) => {
-      // O Android repete o link de abertura quando restaura o app; não reabre um convite já fechado.
-      if (origem === 'abertura' && conviteJaEncerrado(token)) return;
-      receberConvite(token);
-    }, url => {
+    // O Android repete o link de abertura ao restaurar o app; guardarConvitePendente ignora
+    // convite já fechado neste aparelho.
+    return ouvirConvitesAndroid(CapacitorApp, receberConvite, url => {
       if (url?.startsWith('com.fastleituras.app://')) {
         setRetornoConfirmacao(Date.now());
       }
@@ -874,10 +868,10 @@ const App = () => {
           || session.user.app_metadata?.providers?.includes('google') === true}
         onLogout={() => handleLogout({ trocarConta: true })}
         onClose={(aceito) => {
-          if (localStorage.getItem(CHAVE_CONVITE_PENDENTE) !== convite) return;
+          if (lerConvitePendente() !== convite) return;
           if (aceito) setAbrirLeituras(true);
           marcarConviteEncerrado(convite);
-          localStorage.removeItem(CHAVE_CONVITE_PENDENTE);
+          limparConvitePendente(convite);
           setConvite(null);
         }}
       />

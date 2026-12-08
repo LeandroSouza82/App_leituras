@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../services/supabase';
 import { buscarConfigVersao } from '../../services/versaoAppService';
 import { BotaoBaixarVersao, lerCodigoVersaoInstalada } from '../AtualizacaoApp/VerificadorVersao';
@@ -19,6 +19,7 @@ export default function AceitarConvite({ token, email, contaGoogle, onClose, onL
   const [estado, setEstado] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [configVersao, setConfigVersao] = useState(null);
+  const tentouSozinho = useRef(false);
 
   async function aceitar() {
     if (!contaGoogle || ocupado) return;
@@ -38,13 +39,22 @@ export default function AceitarConvite({ token, email, contaGoogle, onClose, onL
     }
   }
 
+  // Tocar no link do convite já é o aceite: com o Gmail conectado, aceita sem outro toque.
+  // Uma tentativa só; se falhar, a pessoa vê a mensagem e o botão para tentar de novo.
+  useEffect(() => {
+    if (!contaGoogle || tentouSozinho.current) return;
+    tentouSozinho.current = true;
+    aceitar();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contaGoogle]);
+
   return (
     <main className="convite-pagina">
       <section className="convite-cartao" aria-labelledby="aceitar-convite">
         <h1 id="aceitar-convite">Convite para a equipe</h1>
         {contaGoogle ? (
           <>
-            <p>Confira a conta Google que vai receber o acesso.</p>
+            <p>{ocupado ? 'Entrando na equipe com a conta:' : 'Conta Google que vai receber o acesso:'}</p>
             <p><strong>{email}</strong></p>
           </>
         ) : (

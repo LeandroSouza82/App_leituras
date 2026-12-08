@@ -7,6 +7,9 @@ import './index.css';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
 import { initGoogleAuth } from './services/googleAuthService';
 import { inicializarSentry } from './services/sentryService';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import { capturarConviteNaInicializacao } from './services/convitePendente';
 
 // Inicializa o monitoramento antes dos demais serviços do aplicativo.
 // VITE_SENTRY_DSN pode substituir a DSN padrão quando necessário.
@@ -17,6 +20,10 @@ defineCustomElements(window);
 
 // Inicializa o plugin nativo de Google Sign-In (no browser é um no-op silencioso)
 initGoogleAuth();
+
+// Guarda o convite do link que abriu o app ANTES da tela de atualização obrigatória,
+// para ele continuar valendo depois que a pessoa atualizar o app por cima.
+if (Capacitor.isNativePlatform()) capturarConviteNaInicializacao(CapacitorApp);
 
 // Proteção cirúrgica contra reloads automáticos ao reconectar à internet ou atualizar Service Worker
 if (typeof window !== 'undefined') {
