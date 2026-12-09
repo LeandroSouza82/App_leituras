@@ -11,6 +11,8 @@ import { supabase } from '../../services/supabase';
 import { filesystemService } from '../../services/filesystemService';
 import { readFilaSync, sincronizarFilaEmBackground } from '../../services/syncService';
 import { recontarPendentes, agruparChamadas, manterSeloEnviado } from '../../utils/pendentesLote.js';
+import { resumirFilaRestante, mensagemResultadoSync } from '../../utils/resumoFilaEnvio.js';
+import { donoDoItem } from '../../services/offlineQueueStorage.js';
 import { exportarFotosCondominioZip } from '../../services/fotoExportService';
 import { limpezaFotosService } from '../../services/limpezaFotosService.js';
 import { formatarBytes, mensagemNadaParaLiberar } from '../../services/limpezaFotosCore.js';
@@ -281,6 +283,12 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
     }
   }, [searchQuery, activeTab]);
 
+  // Abrir os backups já dispara o envio do que estiver pendente (sem aviso;
+  // a trava do serviço ignora se um envio já estiver em andamento).
+  useEffect(() => {
+    if (isOpen) sincronizarFilaEmBackground().catch(() => {});
+  }, [isOpen]);
+
   useEffect(() => {
     if (isOpen && activeTab === 'offline') {
       carregarPastas();
@@ -326,19 +334,13 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
 
       const filaRestante = readFilaSync();
 
-      if (activeTab === 'offline') {
-        await carregarPastas();
-      } else {
-        await handleSearchOnline();
-      }
+      // Os lotes são relidos nas duas abas: o aviso conta as fotos do mesmo
+      // jeito que os cards, e separa o que não aparece em card nenhum.
+      const lotes = await carregarPastas();
+      if (activeTab !== 'offline') await handleSearchOnline();
 
-      if (filaRestante.length > 0) {
-        await customAlert(
-          `Sincronização parcial: ${filaRestante.length} item(ns) ainda pendente(s). Eles serão mantidos com segurança para uma nova tentativa.`
-        );
-      } else {
-        await customAlert('Sincronização concluída com sucesso!');
-      }
+      const resumo = resumirFilaRestante(filaRestante, lotes, itemFilaPertenceAoArquivo, donoDoItem, userId);
+      await customAlert(mensagemResultadoSync(resumo));
     } catch (err) {
       await customAlert('Erro na sincronização: ' + err.message);
     } finally {
@@ -356,7 +358,7 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
         console.warn('[BackupFotosMenu] Raiz não encontrada ou vazia. Retornando silenciosamente.', err);
         setCondominios([]);
         setIsLoadingOffline(false);
-        return;
+        return [];
       }
       
       let dbCondominios = [];
@@ -439,10 +441,12 @@ const BackupFotosMenu = ({ isOpen, onClose, abrirOnline = false, userId, condomi
 
       const resultadosFinais = ordenarLotes(pastasEncontradas.filter(Boolean));
       setCondominios(prev => manterSeloEnviado(prev, resultadosFinais));
+      return resultadosFinais;
 
     } catch (e) {
       console.error('[BackupFotosMenu] Erro geral na leitura das pastas:', e);
       setCondominios([]);
+      return [];
     } finally {
       setIsLoadingOffline(false);
     }

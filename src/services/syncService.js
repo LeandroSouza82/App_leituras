@@ -1,5 +1,6 @@
 import { armazenamentoOffline } from './armazenamentoOffline.js';
 import { Network } from '@capacitor/network';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Filesystem, Directory } from './arquivosOffline.js';
 import { supabase, criarClienteParaToken } from './supabase';
 import {
@@ -8,6 +9,7 @@ import {
   capturarContextoSync, exigirContaOffline,
 } from './offlineQueueStorage';
 import { temConexaoInternetUtil } from './networkQualityService';
+import { comTempoLimite } from './tempoLimite.js';
 import { servidorSuportaEquipe } from './equipeCapacidade.js';
 import {
   sincronizarLeiturasAnterioresOffline,
@@ -28,6 +30,12 @@ const FILA_SYNC_KEY = 'fila_sync_auto';
 let isSyncRunning = false;
 const CONDOMINIO_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 let networkListenerInitialized = false;
+
+// Limites de rede do envio: uma requisição travada não pode prender a fila.
+const TEMPO_LIMITE_REQUISICAO_MS = 60000; // upload de uma foto / gravação no banco
+const TEMPO_LIMITE_SESSAO_MS = 20000;     // validar a sessão antes do ciclo
+const criarClienteSync = (token, assertActive) =>
+  criarClienteParaToken(token, assertActive, { tempoLimiteMs: TEMPO_LIMITE_REQUISICAO_MS });
 
 // ─── Helpers de Fila no localStorage ────────────────────────────────────────
 
@@ -330,7 +338,16 @@ async function localizarFotoFisicaDaFila(item) {
  * Envia as fotos e metadados ao Supabase e remove da fila.
  * NUNCA deleta o arquivo físico do disco (preservado para auditoria e preview).
  */
-export async function sincronizarFilaEmBackground() {
+// Quem chama durante um ciclo (ex.: botão de sincronizar) espera esse ciclo
+// terminar, em vez de receber na hora a contagem do meio do envio.
+let cicloEmAndamento = null;
+export function sincronizarFilaEmBackground() {
+  if (cicloEmAndamento) return cicloEmAndamento;
+  cicloEmAndamento = executarCicloSync().finally(() => { cicloEmAndamento = null; });
+  return cicloEmAndamento;
+}
+
+async function executarCicloSync() {
   if (isSyncRunning) {
     return;
   }
@@ -366,7 +383,11 @@ export async function sincronizarFilaEmBackground() {
     idsFilaNoInicio = new Set(fila.map(item => item.id));
     window.dispatchEvent(new CustomEvent('syncStatus', { detail: { syncing: true } }));
 
-    const contexto = await capturarContextoSync(supabase.auth, criarClienteParaToken);
+    const contexto = await comTempoLimite(
+      capturarContextoSync(supabase.auth, criarClienteSync),
+      TEMPO_LIMITE_SESSAO_MS,
+      'A validação da sessão demorou demais. As fotos continuam na fila.'
+    );
     if (!contexto) return;
     const { client, userId: currentUserId } = contexto;
     const usaVinculo = fila.some(item => donoDoItem(item) === currentUserId && CONDOMINIO_UUID.test(item.condominio_id))
@@ -590,6 +611,12 @@ export function iniciarObservadorRede() {
     setInterval(() => {
       sincronizarPendenciasSeRedeUtil().catch(() => {});
     }, 120000);
+
+    // Com o app em segundo plano o Android pausa o relógio do JS; ao voltar
+    // para o app, envia na hora em vez de esperar o próximo ciclo.
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) sincronizarPendenciasSeRedeUtil().catch(() => {});
+    }).catch(() => {});
 
   } catch (err) {
   }
