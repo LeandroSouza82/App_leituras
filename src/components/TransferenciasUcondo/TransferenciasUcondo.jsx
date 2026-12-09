@@ -5,7 +5,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { ROBOT_DASHBOARD_URL } from '../../config/publicUrls';
-import { Cloud, CloudUpload, Check, CheckCircle2, AlertTriangle, AlertCircle, RotateCcw, X } from 'lucide-react';
+import { Cloud, CloudUpload, Check, AlertTriangle, X } from 'lucide-react';
 import { lerEnvios, progressoTransferencia, separarHistoricoTransferencias } from '../../services/ucondoTransferModel';
 import { consultarEnviosUcondo, processarEnviosUcondo } from '../../services/ucondoTransferService';
 import { mapaDePessoas, nomeDeQuemEnviou } from '../../utils/autoriaEquipe';
@@ -23,7 +23,13 @@ import {
   setUcondoStatus
 } from '../../utils/ucondoPillUtils';
 import { getCurrentMonthKey } from '../../utils/mesLeituras';
+import AbasEnvios from './envios/AbasEnvios';
+import PainelAgora from './envios/PainelAgora';
+import ListaFila from './envios/ListaFila';
+import ListaHistorico from './envios/ListaHistorico';
+import { classificarEnvios, contarHistorico, pedidosLocaisPendentes } from '../../utils/enviosUcondoApresentacao';
 import './TransferenciasUcondo.css';
+import './envios/EnviosAbas.css';
 
 const STORAGE_KEY = 'ucondo_pill_pos';
 const STORAGE_DISPENSA_KEY = 'ucondo_pill_dispensada_v1';
@@ -45,8 +51,9 @@ export default function TransferenciasUcondo({ userId }) {
   const [locais, setLocais] = useState([]);
   const [remotos, setRemotos] = useState({ pedidos: [], trabalhos: [], lotes: [] });
   const [erro, setErro] = useState('');
-  const [verHistorico, setVerHistorico] = useState(false);
-  const [verTodos, setVerTodos] = useState(false);
+  // Aba do painel (Agora / Na fila / Histórico) e filtro com que o histórico abre.
+  const [aba, setAba] = useState('agora');
+  const [filtroHistorico, setFiltroHistorico] = useState('todos');
   const [retomandoId, setRetomandoId] = useState(null);
   const [feedbackRetomada, setFeedbackRetomada] = useState(null);
   const [avisoConcluido, setAvisoConcluido] = useState(null);
@@ -159,6 +166,7 @@ export default function TransferenciasUcondo({ userId }) {
     id: p.id,
     nome: p.condominio_nome,
     periodo: p.periodo,
+    criadoEm: p.created_at,
     condominioId: p.condominio_id,
     servicos: p.servicos || [],
     ...progressoTransferencia(p, remotos.trabalhos, remotos.lotes.find(l => l.id === p.solicitacao_id),
@@ -173,7 +181,7 @@ export default function TransferenciasUcondo({ userId }) {
     // Id local do mesmo pedido antes da confirmação no servidor (não conta como pedido novo)
     aliases: locais.filter(l => l.serverId === p.id).map(l => l.id)
   }));
-  const locaisPendentes = locais.filter(p => !remotosIds.has(p.serverId)).map(p => ({
+  const locaisPendentes = pedidosLocaisPendentes(locais, remotosIds, carregado).map(p => ({
     id: p.id,
     aliases: p.serverId ? [p.serverId] : [],
     nome: p.nome,
@@ -192,8 +200,10 @@ export default function TransferenciasUcondo({ userId }) {
   const todos = [...locaisPendentes, ...cards];
   const concluidos = todos.filter(p => p.completo);
   const { atuais, historico } = separarHistoricoTransferencias(cards);
-  const ativos = [...locaisPendentes, ...atuais].sort((a,b) => Number(!a.atualizadoEm) - Number(!b.atualizadoEm));
-  const visiveis = [...(verTodos ? ativos : ativos.slice(0, 1)), ...(verHistorico ? historico : [])];
+  const emAberto = [...locaisPendentes, ...atuais].sort((a,b) => Number(!a.atualizadoEm) - Number(!b.atualizadoEm));
+  const abas = classificarEnvios(emAberto.concat(historico));
+  // Pílula e menu lateral: só o que está nas abas Agora e Na fila (falha antiga fica no histórico).
+  const ativos = emAberto.filter(card => abas.agora.includes(card) || abas.fila.includes(card));
 
   const temErroGeral = Boolean(erro) || ativos.some(a => a.falhou || a.erroPedido);
   todosRef.current = todos;
@@ -510,6 +520,8 @@ export default function TransferenciasUcondo({ userId }) {
     dispensarComAssinatura();
   }, [dispensarComAssinatura]);
 
+  const abrirAutoFast = useCallback(() => { Browser.open({ url: ROBOT_DASHBOARD_URL }); }, []);
+
   const handleRetomarEnvio = useCallback(async (card) => {
     if (retomandoRef.current || (!card.falhou && !card.podeContinuar) || card.completo || card.bloqueiaRetomada) return;
     const continuar = !card.falhou && card.podeContinuar;
@@ -521,7 +533,8 @@ export default function TransferenciasUcondo({ userId }) {
       const res = await acao({ userId, card });
       if (res.modo === 'concluido') {
         setAvisoConcluido({ nome: card.nome, periodo: card.periodo });
-        setVerHistorico(true);
+        setFiltroHistorico('concluidos');
+        setAba('historico');
       } else {
         setFeedbackRetomada({ tipo: 'sucesso', texto: res.mensagem });
       }
@@ -734,15 +747,6 @@ export default function TransferenciasUcondo({ userId }) {
             <header className="ucondo-transferencias-titulo">
               <CloudUpload size={20} aria-hidden="true" />
               <strong id="ucondo-modal-titulo">Envios para o uCondo</strong>
-              {concluidos.length > 0 && (
-                <button
-                  type="button"
-                  className="ucondo-btn-historico"
-                  onClick={() => setVerHistorico(v => !v)}
-                >
-                  {verHistorico ? 'Ocultar histórico' : 'Ver histórico'}
-                </button>
-              )}
               <button
                 ref={fecharBtnRef}
                 type="button"
@@ -754,7 +758,6 @@ export default function TransferenciasUcondo({ userId }) {
               </button>
             </header>
 
-            {/* Caso não haja nenhum envio ainda */}
             {todos.length === 0 ? (
               <div className="ucondo-modal-vazio">
                 <Cloud size={34} className="ucondo-icone-vazio" aria-hidden="true" />
@@ -762,15 +765,7 @@ export default function TransferenciasUcondo({ userId }) {
               </div>
             ) : (
               <>
-                {ativos.length > 1 && (
-                  <button
-                    type="button"
-                    className="ucondo-ver-fila"
-                    onClick={() => setVerTodos(v => !v)}
-                  >
-                    {verTodos ? 'Recolher fila' : `Ver os ${ativos.length} envios em andamento ou na fila`}
-                  </button>
-                )}
+                <AbasEnvios aba={aba} onTrocar={setAba} totalFila={abas.fila.length} />
 
                 {erro && <p className="ucondo-transferencia-aviso" role="status">{erro}</p>}
                 {feedbackRetomada && (
@@ -779,107 +774,33 @@ export default function TransferenciasUcondo({ userId }) {
                   </p>
                 )}
 
-                {/* Quando há envios ativos ou o histórico está aberto, renderiza os cards */}
-                {visiveis.length > 0 ? (
-                  <div className="ucondo-modal-lista-cards">
-                    {visiveis.map(card => (
-                      <article
-                        key={card.id}
-                        className={`ucondo-transferencia-card ${card.completo ? 'concluido' : card.falhou ? 'tem-erro' : ''}`}
-                      >
-                        <div className="ucondo-transferencia-heading">
-                          <strong>{card.nome} · {card.periodo}</strong>
-                          {card.completo ? (
-                            <CheckCircle2 size={18} aria-hidden="true" />
-                          ) : card.falhou ? (
-                            <AlertCircle size={18} aria-hidden="true" />
-                          ) : null}
-                        </div>
-                        {card.enviadoPor && <p className="ucondo-enviado-por">Enviado por {card.enviadoPor}</p>}
-                        <p className="ucondo-transferencia-etapa">
-                          {card.etapa} <strong>{card.remoto ? 'Total ' : ''}{card.percentual}%</strong>
-                        </p>
-                        <progress
-                          value={card.percentual}
-                          max="100"
-                          aria-label={`${card.nome}: ${card.etapa}`}
-                        />
-                        {card.remoto ? (
-                          <p className="ucondo-transferencia-contagens">
-                            Leituras confirmadas: <strong>{card.leituras} de {card.total - card.foraGrade}</strong><br />
-                            Fotos confirmadas: <strong>{card.fotos} de {card.total - (card.semFoto || 0)}</strong>
-                            {card.semFoto > 0 && <><br />Fotos dispensadas: <strong>{card.semFoto}</strong></>}
-                          </p>
-                        ) : (
-                          <p className="ucondo-transferencia-contagens">
-                            Leituras e fotos sincronizadas: <strong>{card.sincronizadas} de {card.total}</strong>
-                          </p>
-                        )}
-                        {card.sugestaoMes ? (
-                          <SugestaoMesUcondo nome={card.nome} sugestao={card.sugestaoMes}
-                            ocupado={retomandoId !== null}
-                            onResponder={(resposta) => handleResponderMes(card, resposta)} />
-                        ) : (
-                          <p className="ucondo-transferencia-detalhe">
-                            {(!card.bloqueiaRetomada && card.falhou && card.erroPedido) || card.detalhe}
-                          </p>
-                        )}
-                        {card.completo && (
-                          <p className="ucondo-envio-concluido" role="status">
-                            <CheckCircle2 size={18} aria-hidden="true" />
-                            Envio concluído — não é necessário reenviar.
-                          </p>
-                        )}
-                        {card.exigeConferencia && (
-                          <button type="button" className="ucondo-btn-retomar"
-                            onClick={() => Browser.open({ url: ROBOT_DASHBOARD_URL })}>
-                            Conferir no AutoFast
-                          </button>
-                        )}
-                        {card.tentativaResolvida && (
-                          <details className="ucondo-transferencia-detalhe">
-                            <summary>Tentativa anterior resolvida</summary>
-                            As unidades deste envio foram confirmadas em outra execução.
-                          </details>
-                        )}
-                        {card.atualizadoEm && (
-                          <p className="ucondo-transferencia-detalhe">
-                            Último sinal do robô: {new Date(card.atualizadoEm).toLocaleTimeString('pt-BR')}
-                          </p>
-                        )}
-                        {(card.falhou || card.podeContinuar) && !card.completo && !card.bloqueiaRetomada && !card.sugestaoMes && (
-                          <div className="ucondo-retomada-bloco">
-                            <button
-                              type="button"
-                              className="ucondo-btn-retomar"
-                              disabled={retomandoId !== null}
-                              onClick={() => handleRetomarEnvio(card)}
-                            >
-                              <RotateCcw size={14} aria-hidden="true" />
-                              {card.falhou
-                                ? (retomandoId === card.id ? 'Retomando...' : 'Retomar envio')
-                                : (retomandoId === card.id ? 'Continuando...' : 'Continuar envio')}
-                            </button>
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                ) : (
-                  /* Estado "somente concluídos": omite seções de envio ativo vazias e exibe resumo */
-                  <div className="ucondo-modal-concluidos-status">
-                    <CheckCircle2 size={28} className="ucondo-icone-concluido-destaque" aria-hidden="true" />
-                    <p className="ucondo-texto-concluidos-resumo">
-                      Todos os envios foram concluídos ({concluidos.length}).
-                    </p>
-                    <button
-                      type="button"
-                      className="ucondo-btn-ver-concluidos"
-                      onClick={() => setVerHistorico(true)}
-                    >
-                      Ver os {concluidos.length} concluído(s)
-                    </button>
-                  </div>
+                {aba === 'agora' && (
+                  <PainelAgora
+                    itens={abas.agora}
+                    agora={Date.now()}
+                    contagemHistorico={contarHistorico(abas.historico)}
+                    retomandoId={retomandoId}
+                    onRetomar={handleRetomarEnvio}
+                    onConferir={abrirAutoFast}
+                    renderSugestao={card => (
+                      <SugestaoMesUcondo nome={card.nome} sugestao={card.sugestaoMes}
+                        ocupado={retomandoId !== null}
+                        onResponder={(resposta) => handleResponderMes(card, resposta)} />
+                    )}
+                    onVerHistorico={filtro => { setFiltroHistorico(filtro); setAba('historico'); }}
+                  />
+                )}
+                {aba === 'fila' && <ListaFila itens={abas.fila} />}
+                {aba === 'historico' && (
+                  <ListaHistorico
+                    key={filtroHistorico}
+                    itens={abas.historico}
+                    filtroInicial={filtroHistorico}
+                    agora={Date.now()}
+                    retomandoId={retomandoId}
+                    onRetomar={handleRetomarEnvio}
+                    onConferir={abrirAutoFast}
+                  />
                 )}
 
                 <footer className="ucondo-modal-rodape">
@@ -888,7 +809,7 @@ export default function TransferenciasUcondo({ userId }) {
                     className="ucondo-btn-ocultar"
                     onClick={ocultarAteProximoEnvio}
                   >
-                    Ocultar até o próximo envio
+                    Esconder até o próximo envio
                   </button>
                 </footer>
               </>
