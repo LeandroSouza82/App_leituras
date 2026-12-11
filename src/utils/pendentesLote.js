@@ -1,6 +1,8 @@
 // Recontagem dos pendentes dos lotes offline a partir da fila de envio.
 // Pura: não lê o disco nem a rede, para rodar a cada foto que sai da fila.
 
+import { temporizadoresNativos } from './temporizadores.js';
+
 /**
  * Atualiza isPending de cada foto e o total de pendentes de cada lote.
  * Lote sem mudança mantém a mesma referência, para a tela não redesenhar à toa.
@@ -44,7 +46,7 @@ export const recontarPendentes = (lotes, fila, pertence) => {
  * Junta vários avisos seguidos em uma chamada só (a fila avisa a cada foto enviada).
  * Retorna a função agendadora e `cancelar` para a limpeza do efeito.
  */
-export const agruparChamadas = (fn, esperaMs = 300, timers = { set: setTimeout, clear: clearTimeout }) => {
+export const agruparChamadas = (fn, esperaMs = 300, timers = temporizadoresNativos) => {
   let id = null;
   const agendar = () => {
     if (id !== null) return;
