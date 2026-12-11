@@ -66,6 +66,7 @@ const toApplicationCondominio = (row, mesReferencia = getCurrentMonthKey(), comp
     latitude: row.latitude == null ? null : Number(row.latitude),
     longitude: row.longitude == null ? null : Number(row.longitude),
     completo: Boolean(leituraDoMes?.concluido),
+    conclusaoPendente: Boolean(leituraDoMes?.solicitada && !leituraDoMes?.concluido),
     concluidoPorNome: autoria ? nomeDeQuemConcluiu(leituraDoMes, autoria.userId, autoria.nomes) : null,
     mesReferencia,
   };
@@ -79,11 +80,12 @@ export const buscarCondominios = async (mesReferencia = getCurrentMonthKey()) =>
   try {
     const client = requireSupabase();
     const userId = await getAuthenticatedUserId();
-    const [proprios, resultadoEquipe, pessoas] = await Promise.all([
+    const [proprios, resultadoEquipe, pessoas, conclusoes] = await Promise.all([
       client.from('condominios').select('*, leituras(*)').eq('user_id', userId),
       client.rpc('equipe_listar_condominios_compartilhados', { p_mes: mesReferencia }),
       // Nomes para "Concluído por ...". Sem a RPC (servidor antigo) os cards seguem sem o nome.
       Promise.resolve().then(() => client.rpc('equipe_pessoas')).catch(() => ({ data: [] })),
+      client.rpc('equipe_conclusoes_ucondo', { p_mes: mesReferencia }),
     ]);
     const autoria = { userId, nomes: mapaDePessoas(pessoas?.error ? [] : pessoas?.data) };
 
@@ -99,9 +101,18 @@ export const buscarCondominios = async (mesReferencia = getCurrentMonthKey()) =>
       : resultadoEquipe;
     if (equipe.error) throwDatabaseError('Não foi possível buscar os condomínios da equipe', equipe.error);
 
+    if (conclusoes.error && conclusoes.error.code !== 'PGRST202') {
+      throwDatabaseError('Não foi possível confirmar o estado do mês', conclusoes.error);
+    }
+    const statusPorId = new Map((conclusoes.data || []).map(item => [item.condominio_id, item]));
+    const converter = (row, compartilhado) => {
+      const confirmado = statusPorId.get(row.id);
+      const comStatus = confirmado ? { ...row, leituras: [{ ...confirmado, mes_referencia: mesReferencia }] } : row;
+      return toApplicationCondominio(comStatus, mesReferencia, compartilhado, autoria);
+    };
     const condominios = [
-      ...(proprios.data || []).map(row => toApplicationCondominio(row, mesReferencia, false, autoria)),
-      ...(equipe.data || []).map(row => toApplicationCondominio(row, mesReferencia, true, autoria)),
+      ...(proprios.data || []).map(row => converter(row, false)),
+      ...(equipe.data || []).map(row => converter(row, true)),
     ];
 
     // Ordena por dia_leitura em JavaScript (seguro para strings e valores "Variado")
@@ -129,6 +140,15 @@ export const salvarCondominio = async (condominioData) => {
   try {
     const client = requireSupabase();
     const userId = await getAuthenticatedUserId();
+    if (condominioData.conviteEquipe) {
+      const { data, error } = await client.rpc('equipe_cadastrar_condominio', {
+        p_id: condominioData.idCadastroEquipe,
+        p_convite: condominioData.conviteEquipe,
+        p_cadastro: { ...toDatabaseCondominio(condominioData), ...condominioData.planilhaEquipe },
+      });
+      if (error || !data?.id) throwDatabaseError('Não foi possível cadastrar o condomínio na equipe', error);
+      return toApplicationCondominio(data, getCurrentMonthKey(), true);
+    }
     const { data, error } = await client
       .from('condominios')
       .insert(toDatabaseCondominio(condominioData, userId))
@@ -255,39 +275,15 @@ export const deletarCondominio = async (id, { compartilhado = false } = {}) => {
 };
 
 export const alternarStatusLeitura = async (condominioId, mesReferencia = getCurrentMonthKey(), statusAtual = false, contexto = null) => {
-  try {
-    contexto?.assertActive();
-    const client = contexto?.client || requireSupabase();
-    const userId = contexto?.userId || await getAuthenticatedUserId();
-    const concluido = !statusAtual;
-    const { error: equipeErro } = await client.rpc('equipe_status_leitura', {
-      p_condominio_id: condominioId,
-      p_mes: mesReferencia,
-      p_concluido: concluido,
-    });
-    if (!equipeErro) return;
-    if (equipeErro.code !== 'PGRST202') {
-      throwDatabaseError('Não foi possível atualizar o status da leitura', equipeErro);
-    }
-
-    const { data, error } = await client
-      .from('leituras')
-      .upsert({
-        condominio_id: condominioId,
-        user_id: userId,
-        mes_referencia: mesReferencia,
-        concluido,
-        data_conclusao: concluido ? new Date().toISOString() : null,
-      }, { onConflict: 'condominio_id,mes_referencia' })
-      .select()
-      .single();
-
-    if (error) {
-      throwDatabaseError('Não foi possível atualizar o status da leitura', error);
-    }
-
-    return data;
-  } catch (error) {
-    throw error instanceof Error ? error : new Error('Não foi possível atualizar o status da leitura.');
-  }
+  contexto?.assertActive();
+  const client = contexto?.client || requireSupabase();
+  const { data, error } = await client.rpc('equipe_definir_conclusao_ucondo', {
+    p_condominio_id: condominioId,
+    p_mes: mesReferencia,
+    p_solicitada: !statusAtual,
+  });
+  contexto?.assertActive();
+  if (error?.code === 'PGRST202') throw new Error('O servidor ainda não disponibiliza a confirmação de conclusão.');
+  if (error) throwDatabaseError('Não foi possível atualizar a marcação', error);
+  return data;
 };

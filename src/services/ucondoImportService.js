@@ -361,7 +361,7 @@ export const UCondoImportService = {
   /**
    * Processamento Inteligente para a Aba de Cadastro ("Selecionar e Importar Planilha")
    */
-  async processarPlanilhaCadastro(nomeArquivo, fileData, condominiosExistentes = []) {
+  async processarPlanilhaCadastro(nomeArquivo, fileData, condominiosExistentes = [], conviteEquipe = null) {
     try {
       // 1. Ler o arquivo de forma segura e extrair dados via módulo puro
       const workbook = this.lerWorkbook(fileData);
@@ -393,6 +393,19 @@ export const UCondoImportService = {
           }
         }
         nomeExtraido = nomeExtraido.trim();
+        if (conviteEquipe) {
+          if (!servicoPlanilha) throw new Error('A planilha da equipe deve identificar o serviço.');
+          if (!await customConfirm('Criar "' + nomeExtraido + '" na equipe selecionada com ' + unidades.length + ' unidades?',
+            'Importar para a equipe', 'Importar')) return { cancelado: true };
+          const tipoPorServico = { AGUA: 'Somente Água', GAS: 'Somente Gás', ENERGIA: 'Energia Elétrica' };
+          const condominio = await salvarCondominio({
+            nome: nomeExtraido, nome_ucondo: metadados.nomeOficial,
+            tipoLeitura: tipoPorServico[servicoPlanilha], diaLeitura: '10',
+            apartamentos: unidades.length, valor: 0, conviteEquipe, idCadastroEquipe: crypto.randomUUID(),
+            planilhaEquipe: { unidades: pares, servico_planilha: servicoPlanilha },
+          });
+          return { tipo: 'criado', condominio, servico: servicoPlanilha, totalUnidades: unidades.length };
+        }
         const nomeLimpoPlanilha = normalizarNome(nomeExtraido);
 
         let condExistente = null;

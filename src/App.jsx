@@ -108,6 +108,15 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
   const podeAdministrarEquipe = administradorEquipeId === userId;
 
   const handleAdicionarLeitura = async (dados) => {
+    if (dados.conviteEquipe) {
+      if (!isOnline) {
+        showToast('Conecte-se para validar o acesso à equipe e concluir este cadastro.', 'warning');
+        return false;
+      }
+      if (!await adicionarLeitura(dados)) return false;
+      setAbaAtiva('leituras');
+      return true;
+    }
     if (!isOnline) {
       const salvo = salvarLeituraOffline({
         ...dados,

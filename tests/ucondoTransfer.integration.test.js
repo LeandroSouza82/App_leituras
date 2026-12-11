@@ -138,3 +138,45 @@ test('recusa do servidor em condomínio próprio não tenta o envio da equipe', 
   await api.processarEnviosUcondo('A');
   assert.deepEqual(f.calls.map(c=>c.name),['solicitar_transferencia_ucondo']);
 });
+
+test('consulta mais de 40 transferências sem esconder um envio ativo antigo', async () => {
+  const { f, api } = await fixture();
+  const historico = Array.from({ length: 51 }, (_, indice) => ({
+    id: 'envio-' + (51 - indice), user_id: 'A',
+    created_at: new Date(Date.UTC(2026, 11, 20) - indice * 1000).toISOString(),
+    trabalhos_ids: [], status: 'despachada',
+  }));
+  const ativo = historico.at(-1);
+  const consultas = [];
+  f.client.rpc = async (name, args) => {
+    consultas.push({ name, args });
+    if (name === 'central_envios_ucondo') return { data: { ativos: [ativo.id], servidor: { estado: 'ocupado' } } };
+    return { data: [] };
+  };
+  f.client.from = table => {
+    const pesquisa = {
+      select: () => pesquisa, order: () => pesquisa, eq: () => pesquisa, limit: () => pesquisa,
+      or(filtro) { const data = filtro.match(/^created_at\.lt\.([^,]+)/)[1]; pesquisa.data = data; return pesquisa; },
+      in(_campo, ids) { pesquisa.ids = ids; return pesquisa; },
+      then(resolve, reject) {
+        const pagina = pesquisa.ids
+          ? table === 'transferencias_ucondo' ? historico.filter(p => pesquisa.ids.includes(p.id)) : []
+          : historico.filter(p => !pesquisa.data || p.created_at < pesquisa.data).slice(0, 26);
+        return Promise.resolve({ data: pagina }).then(resolve, reject);
+      },
+    };
+    return pesquisa;
+  };
+
+  const primeira = await api.consultarEnviosUcondo('A');
+  assert.equal(primeira.pedidos.length, 26);
+  assert.equal(primeira.pedidos.at(-1).id, ativo.id);
+  const segunda = await api.consultarEnviosUcondo('A', { cursor: primeira.cursor });
+  assert.equal(segunda.pedidos.length, 25);
+  const terceira = await api.consultarEnviosUcondo('A', { cursor: segunda.cursor });
+  assert.equal(terceira.pedidos[0].id, ativo.id);
+  assert.equal(terceira.cursor, null);
+  assert.equal(new Set([...primeira.pedidos, ...segunda.pedidos, ...terceira.pedidos].map(p => p.id)).size, 51);
+  assert.equal(consultas.filter(c => c.name === 'central_envios_ucondo').length, 1);
+  assert(consultas.every(c => !c.name.includes('retomar') && !c.name.includes('solicitar')));
+});

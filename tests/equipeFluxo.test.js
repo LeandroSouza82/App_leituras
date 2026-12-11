@@ -39,7 +39,11 @@ async function carregar(dados) {
   globalThis.__dadosEquipeFluxo = {
     client: {
       from: consulta,
-      rpc: async (nome, args) => { rpcs.push([nome,args]); return { data: nome === 'equipe_criar_convite' ? 'a'.repeat(64) : true }; },
+      rpc(nome, args) {
+        rpcs.push([nome,args]);
+        if (nome === 'equipe_leituras_ucondo_historicas') return consulta(nome);
+        return Promise.resolve({ data: nome === 'equipe_criar_convite' ? 'a'.repeat(64) : true });
+      },
       storage: { from: (bucket) => ({
         async download(caminho) {
           assert.equal(bucket, 'fotos_leituras');
@@ -147,4 +151,18 @@ test('marca como dispensada só a unidade sem medidor naquele serviço e sem fot
   assert.deepEqual(resultado.map(l => [l.id,l.dispensada]),[['l1',true],['l2',false],['l3',false],['l4',true]]);
   assert.deepEqual(await linhasConsumos(await gerarPlanilhaEquipe(await app.listarUnidadesEquipe('equipe'),resultado,'gas',modelo)),
     [['Consumos',[['Unidade *','Leitura atual *'],['AP-101','0.0000'],['LOJA-001','0.0000']]]]);
+});
+
+test('consulta o envio histórico no cadastro gestor e preserva leituras atuais com o mesmo ID', async () => {
+  const base = {id:'r1',condominio_id:'equipe',leiturista_id:'dionatan',unidade_id:'101',servico:'GAS',
+    leitura_atual:10,foto_url:null,data_leitura:'2026-11-13T12:30:00Z'};
+  const foto = 'https://banco.test/storage/v1/object/public/fotos_leituras/leituras/unidade.jpg';
+  const enviado = {id:'r2',unidade_id:'102',servico:'GAS',leitura_atual:50,foto_url:foto,dispensada:false};
+  const {app,rpcs} = await carregar({
+    leituras_detalhes:[base],
+    equipe_leituras_ucondo_historicas:[{...base,leitura_atual:8,dispensada:false},enviado],
+  });
+  const resultado = await app.buscarLeiturasEquipe('equipe','dionatan','2026-11');
+  assert.deepEqual(rpcs,[['equipe_leituras_ucondo_historicas',{p_condominio:'equipe',p_autor:'dionatan',p_mes:'2026-11'}]]);
+  assert.deepEqual(resultado,[{...base,dispensada:false},enviado]);
 });

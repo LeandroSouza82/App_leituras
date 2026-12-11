@@ -8,6 +8,7 @@ import { getCurrentMonthKey } from '../../utils/mesLeituras';
 import {
   abrirFotoEquipe, atualizarCondominiosEquipe, buscarLeiturasEquipe, criarConviteEquipe,
   listarAutoresEquipe, listarConvitesEquipe, listarUnidadesEquipe, revogarConviteEquipe,
+  listarPermissoesCadastroEquipe, definirPermissaoCadastroEquipe,
 } from '../../services/equipeService';
 import { NOMES_SERVICO, obterServicosAtivos } from '../../utils/servicosCondominio';
 import './Equipes.css';
@@ -17,6 +18,7 @@ function Equipes({ userId, onClose }) {
   const dialogFoto = useRef(null);
   const [condominios, setCondominios] = useState([]);
   const [convites, setConvites] = useState([]);
+  const [permissoesCadastro, setPermissoesCadastro] = useState([]);
   const [autores, setAutores] = useState([]);
   const [membro, setMembro] = useState(null);
   const [selecionados, setSelecionados] = useState([]);
@@ -25,6 +27,9 @@ function Equipes({ userId, onClose }) {
   const [condominio, setCondominio] = useState('');
   const [autor, setAutor] = useState('');
   const [leituras, setLeituras] = useState(null);
+  const [consultaAtiva, setConsultaAtiva] = useState(null);
+  const [ultimaConsulta, setUltimaConsulta] = useState(null);
+  const [semAtualizacao, setSemAtualizacao] = useState(false);
   const [foto, setFoto] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState('');
@@ -58,11 +63,12 @@ function Equipes({ userId, onClose }) {
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal();
     let ativo = true;
-    Promise.all([buscarCondominios(), listarConvitesEquipe(), listarAutoresEquipe()])
-      .then(([condos, convitesAtivos, pessoas]) => {
+    Promise.all([buscarCondominios(), listarConvitesEquipe(), listarAutoresEquipe(), listarPermissoesCadastroEquipe()])
+      .then(([condos, convitesAtivos, pessoas, permissoes]) => {
         if (!ativo) return;
         setCondominios(condos.filter(c => c.administradorId === userId));
         setConvites(convitesAtivos);
+        setPermissoesCadastro(permissoes);
         setAutores(pessoas.filter(pessoa => pessoa.id !== userId));
       })
       .catch(() => { if (ativo) setErro('Não foi possível carregar as equipes. Confira a conexão.'); });
@@ -74,6 +80,39 @@ function Equipes({ userId, onClose }) {
     if (!dialogFoto.current.open) dialogFoto.current.showModal();
     return () => URL.revokeObjectURL(foto.url);
   }, [foto]);
+
+  useEffect(() => {
+    if (!consultaAtiva || consultaAtiva.condominio !== condominio || consultaAtiva.autor !== autor || consultaAtiva.mes !== mes) return;
+    let ativo = true;
+    let consultando = false;
+    const atualizar = async () => {
+      if (!ativo || consultando || document.visibilityState !== 'visible') return;
+      consultando = true;
+      try {
+        const dadosEquipe = await buscarLeiturasEquipe(condominio, autor, mes);
+        if (ativo) {
+          setLeituras(dadosEquipe);
+          setUltimaConsulta(new Date());
+          setSemAtualizacao(false);
+        }
+      } catch {
+        if (ativo) setSemAtualizacao(true);
+      } finally { consultando = false; }
+    };
+    void atualizar();
+    const intervalo = setInterval(atualizar, 15000);
+    document.addEventListener('visibilitychange', atualizar);
+    window.addEventListener('online', atualizar);
+    const desconectar = () => setSemAtualizacao(true);
+    window.addEventListener('offline', desconectar);
+    return () => {
+      ativo = false;
+      clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', atualizar);
+      window.removeEventListener('online', atualizar);
+      window.removeEventListener('offline', desconectar);
+    };
+  }, [autor, condominio, consultaAtiva, mes]);
 
   function editarConvite(convite) {
     setLink('');
@@ -124,6 +163,16 @@ function Equipes({ userId, onClose }) {
           <article key={convite.id} className="equipes-membro">
             <strong>{convite.email || 'Convite pendente'}</strong>
             <p>{convite.condominios.join(', ') || 'Nenhum condomínio liberado'}</p>
+            {convite.ativo && permissoesCadastro.some(p => p.convite_id === convite.id && p.gerenciavel) && (
+              <label>
+                <input type="checkbox" disabled={ocupado}
+                  checked={permissoesCadastro.some(p => p.convite_id === convite.id && p.permitido)}
+                  onChange={({ target }) => executar(async () => {
+                    await definirPermissaoCadastroEquipe(convite.id, target.checked);
+                    setPermissoesCadastro(await listarPermissoesCadastroEquipe());
+                  })} /> Autorizar novos cadastros para esta equipe
+              </label>
+            )}
             <div className="equipes-acoes">
               {convite.ativo && <button className="equipes-secundario" disabled={ocupado} onClick={() => editarConvite(convite)}>Editar condomínios</button>}
               <button className="equipes-secundario" disabled={ocupado} onClick={() => executar(async () => {
@@ -170,7 +219,8 @@ function Equipes({ userId, onClose }) {
           event.preventDefault();
           setLeituras(null);
           setFoto(null);
-          executar(async () => setLeituras(await buscarLeiturasEquipe(condominio, autor, mes)));
+          setUltimaConsulta(null);
+          setConsultaAtiva({ condominio, autor, mes });
         }}>
           <div>
             <label htmlFor="equipes-autor">Leiturista</label>
@@ -193,6 +243,12 @@ function Equipes({ userId, onClose }) {
           <button className="equipes-primario" disabled={ocupado || !autor || !condominio || !mes}>Consultar</button>
         </form>
         {ocupado && <p role="status">Aguarde…</p>}
+        {consultaAtiva?.condominio === condominio && consultaAtiva.autor === autor && consultaAtiva.mes === mes && (
+          <p role="status">{semAtualizacao
+            ? 'Sem atualização da equipe. Os dados desta consulta podem estar desatualizados.'
+            : ultimaConsulta ? 'Dados sincronizados consultados às ' + ultimaConsulta.toLocaleTimeString('pt-BR')
+              : 'Consultando dados sincronizados…'}</p>
+        )}
         {leituras?.length === 0 && <p>Nenhuma leitura sincronizada para esse período.</p>}
         {leituras?.length > 0 && (
           <>

@@ -158,6 +158,7 @@ export const useLeituras = (onFeedback = () => {}) => {
         valor: item.valor,
         completo: item.completo,
         concluidoPorNome: item.concluidoPorNome || null,
+        conclusaoPendente: Boolean(item.conclusaoPendente),
         mesReferencia: item.mesReferencia,
       }));
       armazenamentoOffline.setItem('condominios_cache', JSON.stringify(atualizados));
@@ -187,23 +188,27 @@ export const useLeituras = (onFeedback = () => {}) => {
       return;
     }
 
-    const novoCompleto = !leituraAnterior.completo;
-
-    if (novoCompleto) {
-      await NotificationService.cancelForLeitura(id);
-    }
+    const novaMarcacao = !leituraAnterior.completo && !leituraAnterior.conclusaoPendente;
+    const conta = contaOfflineAtiva();
 
     setLeituras((previous) =>
       previous.map((item) =>
         item.id === id && getCurrentMonthKey() === mesDoToque
-          ? { ...item, completo: novoCompleto, concluidoPorNome: null, mesReferencia: mesDoToque } : item
+          ? { ...item, completo: false, conclusaoPendente: novaMarcacao, concluidoPorNome: null, mesReferencia: mesDoToque } : item
       )
     );
 
     marcacoesEmAndamento.current += 1;
     try {
-      await alternarStatusLeitura(id, mesDoToque, leituraAnterior.completo);
+      const status = await alternarStatusLeitura(id, mesDoToque, !novaMarcacao);
+      if (conta !== contaOfflineAtiva()) return;
+      setLeituras(previous => previous.map(item => item.id === id && item.mesReferencia === mesDoToque
+        ? { ...item, completo: status?.concluido === true,
+          conclusaoPendente: status?.solicitada === true && status.concluido !== true } : item));
+      if (status?.concluido) await NotificationService.cancelForLeitura(id);
+      else if (novaMarcacao) onFeedback('Marcação registrada. Aguardando confirmação do uCondo.', 'info');
     } catch (error) {
+      if (conta !== contaOfflineAtiva()) return;
       const mensagemErro = error?.message || '';
       const falhaDeRede = mensagemErro.includes('Failed to fetch') || !navigator.onLine;
 
@@ -214,7 +219,8 @@ export const useLeituras = (onFeedback = () => {}) => {
           const pendencias = lerFilaPersistida('pendencias_offline');
           pendencias.push({
             id,
-            completo: novoCompleto,
+            completo: novaMarcacao,
+            intencao_ucondo: true,
             mes_referencia: mesDoToque,
             _offline_user_id: owner,
             data: new Date().toISOString(),

@@ -1,8 +1,9 @@
 // Card de um envio em andamento (ou pausado) na aba "Agora".
 import { AlertTriangle, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
 import LinhaEtapa from './LinhaEtapa';
+import DiagnosticoEnvio from './DiagnosticoEnvio';
 import {
-  explicacaoFalha, fotosEsperadas, leiturasEsperadas, nomeMes, tempoRelativo, tituloEtapa,
+  explicacaoFalha, fotosEsperadas, leiturasEsperadas, rotuloMes, rotuloServicos, tempoRelativo, tituloEtapa,
 } from '../../../utils/enviosUcondoApresentacao';
 
 const contagem = (feito, total) => `${feito} de ${total}`;
@@ -14,10 +15,11 @@ function EtapasRemotas({ card }) {
   return (
     <div className="envios-etapas">
       <LinhaEtapa Icone={leiturasOk ? CheckCircle2 : ClipboardList} estado={leiturasOk ? 'ok' : 'andando'}
-        rotulo="Leituras lançadas" valor={contagem(card.leituras, leiturasTotal)} />
+        rotulo="Leituras confirmadas" valor={contagem(card.leituras, leiturasTotal)} />
       <LinhaEtapa Icone={card.fotos >= fotosTotal && fotosTotal > 0 ? CheckCircle2 : Camera}
         estado={card.fotos >= fotosTotal && fotosTotal > 0 ? 'ok' : leiturasOk ? 'andando' : 'normal'}
-        rotulo="Fotos enviadas" valor={contagem(card.fotos, fotosTotal)} />
+        rotulo="Fotos confirmadas" valor={contagem(card.fotos, fotosTotal)} />
+      {fotosTotal > card.fotos && <p className="envios-nota">{fotosTotal - card.fotos} fotos restantes</p>}
       {card.semFoto > 0 && (
         <LinhaEtapa Icone={CircleSlash} estado="neutro" rotulo="Sem medidor (sem foto)" valor={card.semFoto} />
       )}
@@ -47,8 +49,10 @@ export default function CardEnvioAgora({
     <article className={`envios-card ${pausado ? 'pausado' : ''}`}>
       <header className="envios-card-topo">
         <strong className="envios-card-nome">{card.nome}</strong>
-        <span className="envios-chip">{nomeMes(card.periodo)}</span>
+        <span className="envios-chip">{rotuloMes(card.periodoLancamento || card.periodo)}</span>
       </header>
+      <p className="envios-card-autor">{[rotuloServicos(card.servicoAtual ? [card.servicoAtual] : card.servicos),
+        card.iniciadoEm && 'Início ' + new Date(card.iniciadoEm).toLocaleTimeString('pt-BR')].filter(Boolean).join(' · ')}</p>
       {card.enviadoPor && <p className="envios-card-autor">Enviado por {card.enviadoPor}</p>}
 
       <div className="envios-card-status">
@@ -70,18 +74,13 @@ export default function CardEnvioAgora({
         </div>
       )}
 
+      {card.unidadeAtual && <p className="envios-nota">Unidade {card.unidadeAtual}</p>}
+
       {sugestao}
 
       {pausado && !card.sugestaoMes && (
-        <div className="envios-pausa">
-          <p>{explicacaoFalha(card)}</p>
-          {card.erroPedido && !card.bloqueiaRetomada && (
-            <details className="envios-detalhe-tecnico">
-              <summary>Ver detalhe</summary>
-              {card.erroPedido}
-            </details>
-          )}
-        </div>
+        card.diagnostico ? <DiagnosticoEnvio diagnostico={card.diagnostico} /> :
+          <div className="envios-pausa"><p>{explicacaoFalha(card)}</p></div>
       )}
 
       {card.exigeConferencia && (

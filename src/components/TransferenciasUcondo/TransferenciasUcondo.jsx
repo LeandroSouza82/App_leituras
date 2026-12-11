@@ -6,8 +6,9 @@ import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { ROBOT_DASHBOARD_URL } from '../../config/publicUrls';
 import { Cloud, CloudUpload, Check, AlertTriangle, X } from 'lucide-react';
-import { lerEnvios, progressoTransferencia, separarHistoricoTransferencias } from '../../services/ucondoTransferModel';
-import { consultarEnviosUcondo, processarEnviosUcondo } from '../../services/ucondoTransferService';
+import { progressoTransferencia, separarHistoricoTransferencias } from '../../services/ucondoTransferModel';
+import { useCentralEnviosUcondo } from '../../hooks/useCentralEnviosUcondo';
+import { diagnosticarErrosUcondo } from '../../services/ucondoErrorInterpreter';
 import { mapaDePessoas, nomeDeQuemEnviou } from '../../utils/autoriaEquipe';
 import { continuarEnvioUcondo, retomarEnvioUcondo } from '../../services/ucondoResumeService';
 import { responderSugestaoMes } from '../../services/ucondoMesService';
@@ -27,7 +28,7 @@ import AbasEnvios from './envios/AbasEnvios';
 import PainelAgora from './envios/PainelAgora';
 import ListaFila from './envios/ListaFila';
 import ListaHistorico from './envios/ListaHistorico';
-import { classificarEnvios, contarHistorico, pedidosLocaisPendentes } from '../../utils/enviosUcondoApresentacao';
+import { classificarEnvios, contarHistorico, pedidosLocaisPendentes, rotuloServidorUcondo } from '../../utils/enviosUcondoApresentacao';
 import './TransferenciasUcondo.css';
 import './envios/EnviosAbas.css';
 
@@ -48,9 +49,7 @@ const medirAlvo = (el) => {
 };
 
 export default function TransferenciasUcondo({ userId }) {
-  const [locais, setLocais] = useState([]);
-  const [remotos, setRemotos] = useState({ pedidos: [], trabalhos: [], lotes: [] });
-  const [erro, setErro] = useState('');
+  const { acoes, locais, remotos, erro, carregado, mais, carregandoMais, atualizando, feedbackCheckpoint } = useCentralEnviosUcondo(userId);
   // Aba do painel (Agora / Na fila / Histórico) e filtro com que o histórico abre.
   const [aba, setAba] = useState('agora');
   const [filtroHistorico, setFiltroHistorico] = useState('todos');
@@ -60,7 +59,6 @@ export default function TransferenciasUcondo({ userId }) {
 
   // Estados da interface flutuante
   const [modalAberto, setModalAberto] = useState(false);
-  const [carregado, setCarregado] = useState(false);
   const [dispensada, setDispensada] = useState(() => {
     try {
       const raw = armazenamentoOffline.getItem(STORAGE_DISPENSA_KEY);
@@ -93,7 +91,6 @@ export default function TransferenciasUcondo({ userId }) {
   // Cópia em memória da preferência visual: garante o descarte na sessão atual mesmo se o localStorage falhar.
   const assinaturaMemoriaRef = useRef(null);
   const todosRef = useRef([]);
-  const atualizarRef = useRef(null);
   const retomandoRef = useRef(false);
 
   const posRef = useRef({ x: 0, y: 0 });
@@ -112,81 +109,58 @@ export default function TransferenciasUcondo({ userId }) {
     hasVibratedInside: false
   });
 
-  // Polling e sincronização de dados
-  useEffect(() => {
-    let encerrado = false;
-    let atualizacaoEmAndamento = null;
-    const lerLocais = () => {
-      try { if (!encerrado) setLocais(lerEnvios(userId)); }
-      catch (e) { if (!encerrado) setErro(e.message); }
-    };
-    const consultar = async () => {
-      try {
-        await processarEnviosUcondo(userId);
-        const estado = await consultarEnviosUcondo(userId);
-        if (!encerrado) {
-          setRemotos(estado);
-          setErro('');
-          setCarregado(true);
-        }
-      } catch {
-        if (!encerrado) setErro('Sem atualização do servidor. As últimas contagens foram mantidas; seus dados locais continuam salvos.');
-      } finally { lerLocais(); }
-    };
-    const atualizar = () => {
-      if (encerrado || atualizacaoEmAndamento) return;
-      atualizacaoEmAndamento = consultar().finally(() => {
-        atualizacaoEmAndamento = null;
-      });
-      return atualizacaoEmAndamento;
-    };
-    atualizarRef.current = async () => {
-      await atualizacaoEmAndamento;
-      await atualizar();
-    };
-    lerLocais();
-    void atualizar();
-    const timer = setInterval(atualizar, 5000);
-    window.addEventListener('envios_ucondo_atualizados', lerLocais);
-    window.addEventListener('online', atualizar);
-    return () => {
-      encerrado = true;
-      atualizarRef.current = null;
-      clearInterval(timer);
-      window.removeEventListener('envios_ucondo_atualizados', lerLocais);
-      window.removeEventListener('online', atualizar);
-    };
-  }, [userId]);
-
   // Processamento dos dados de transferência
   const remotosIds = new Set(remotos.pedidos.map(p => p.id));
   const continuaveis = new Set(remotos.continuaveis);
   const nomesEquipe = mapaDePessoas(remotos.pessoas);
-  const cards = remotos.pedidos.map(p => ({
+  const cards = remotos.pedidos.map(p => {
+    const lote = remotos.lotes.find(l => l.id === p.solicitacao_id);
+    const progresso = progressoTransferencia(p, remotos.trabalhos, lote,
+      Date.now(), remotos.confirmacoes?.filter(c => c.transferencia_id === p.id));
+    const historico = remotos.diagnosticos?.find(d => d.transferencia_id === p.id);
+    const ultimo = remotos.trabalhos.find(t => p.trabalhos_ids?.includes(t.id) && t.erro_mensagem);
+    const diagnostico = diagnosticarErrosUcondo({ eventos: historico?.eventos,
+      ultimo: { mensagem: ultimo?.erro_mensagem || p.mensagem, servico: ultimo?.servico } });
+    const resolvidaPor = historico?.resolvida_por || null;
+    const nomeAutor = id => id === userId ? 'você' : nomesEquipe.get(id) || 'outra pessoa da equipe';
+    return {
     id: p.id,
     nome: p.condominio_nome,
     periodo: p.periodo,
     criadoEm: p.created_at,
     condominioId: p.condominio_id,
     servicos: p.servicos || [],
-    ...progressoTransferencia(p, remotos.trabalhos, remotos.lotes.find(l => l.id === p.solicitacao_id),
-      Date.now(), remotos.confirmacoes?.filter(c => c.transferencia_id === p.id)),
-    podeContinuar: continuaveis.has(p.id),
+    ...progresso,
+    destinoExecucao: lote?.destino_execucao || (p.status === 'aguardando' ? 'aws' : null),
+    // A tentativa corrigida confirma seu próprio manifesto e mantém a falha anterior auditável.
+    completo: progresso.completo && !resolvidaPor,
+    falhou: progresso.falhou || Boolean(resolvidaPor),
+    podeContinuar: !resolvidaPor && continuaveis.has(p.id),
+    exigeConferencia: !resolvidaPor && (progresso.exigeConferencia || Boolean(diagnostico?.exigeConferencia)),
+    bloqueiaRetomada: progresso.bloqueiaRetomada || Boolean(resolvidaPor || diagnostico?.exigeConferencia),
+    diagnostico,
+    resolvidaPor,
+    unidadeCorrigida: historico?.unidade_corrigida || null,
+    autoresColeta: [...new Set((historico?.autores_coleta || []).map(nomeAutor))],
+    responsavelConclusao: historico?.concluido_por ? nomeAutor(historico.concluido_por) : null,
     sugestaoMes: (remotos.sugestoesMes || []).find(s => s.transferencia_id === p.id) || null,
-    erroPedido: p.mensagem,
-    enviadoPor: nomeDeQuemEnviou(p, userId, nomesEquipe),
+    erroPedido: diagnostico?.atual.original,
+    enviadoPor: nomeDeQuemEnviou(p, userId, nomesEquipe) || 'você',
     remoto: true,
     solicitacaoId: p.solicitacao_id,
     trabalhosIds: p.trabalhos_ids || [],
     // Id local do mesmo pedido antes da confirmação no servidor (não conta como pedido novo)
-    aliases: locais.filter(l => l.serverId === p.id).map(l => l.id)
-  }));
+    aliases: locais.filter(l => l.serverId === p.id).map(l => l.id),
+    };
+  });
   const locaisPendentes = pedidosLocaisPendentes(locais, remotosIds, carregado).map(p => ({
     id: p.id,
     aliases: p.serverId ? [p.serverId] : [],
     nome: p.nome,
     periodo: p.periodo,
     total: p.itens.length,
+    servicos: p.servicos,
+    criadoEm: p.createdAt,
     sincronizadas: p.sincronizadas,
     completo: false,
     falhou: Boolean(p.erro),
@@ -205,7 +179,7 @@ export default function TransferenciasUcondo({ userId }) {
   // Pílula e menu lateral: só o que está nas abas Agora e Na fila (falha antiga fica no histórico).
   const ativos = emAberto.filter(card => abas.agora.includes(card) || abas.fila.includes(card));
 
-  const temErroGeral = Boolean(erro) || ativos.some(a => a.falhou || a.erroPedido);
+  const temErroGeral = Boolean(erro) || ativos.some(a => a.falhou);
   todosRef.current = todos;
 
   // Notifica ouvintes globais (SideMenu) e avalia persistência da dispensa
@@ -538,11 +512,11 @@ export default function TransferenciasUcondo({ userId }) {
       } else {
         setFeedbackRetomada({ tipo: 'sucesso', texto: res.mensagem });
       }
-      await atualizarRef.current?.();
+      await acoes.current.atualizar?.();
     } catch (e) {
       setFeedbackRetomada({ tipo: 'erro', texto: e?.message || (continuar
         ? 'Não foi possível continuar o envio.' : 'Não foi possível retomar o envio.') });
-      await atualizarRef.current?.();
+      await acoes.current.atualizar?.();
     } finally {
       retomandoRef.current = false;
       setRetomandoId(null);
@@ -566,7 +540,7 @@ export default function TransferenciasUcondo({ userId }) {
     } finally {
       retomandoRef.current = false;
       setRetomandoId(null);
-      await atualizarRef.current?.();
+      await acoes.current.atualizar?.();
     }
   }, [userId]);
 
@@ -758,7 +732,16 @@ export default function TransferenciasUcondo({ userId }) {
               </button>
             </header>
 
-            {todos.length === 0 ? (
+            <div className="envios-painel">
+              <button type="button" className="envios-btn envios-btn--secundario" disabled={atualizando}
+                onClick={() => acoes.current.checkpoint?.()}>
+                {atualizando ? 'Consultando checkpoint…' : 'Atualizar checkpoint'}
+              </button>
+              <p className="envios-ajuda">{rotuloServidorUcondo(remotos.servidor, abas.agora)}</p>
+              {feedbackCheckpoint && <p className="envios-ajuda" role="status">{feedbackCheckpoint}</p>}
+              {erro && <p className="ucondo-transferencia-aviso" role="status">{erro}</p>}
+            </div>
+            {todos.length === 0 && !mais ? (
               <div className="ucondo-modal-vazio">
                 <Cloud size={34} className="ucondo-icone-vazio" aria-hidden="true" />
                 <p>Nenhum envio ainda</p>
@@ -767,7 +750,6 @@ export default function TransferenciasUcondo({ userId }) {
               <>
                 <AbasEnvios aba={aba} onTrocar={setAba} totalFila={abas.fila.length} />
 
-                {erro && <p className="ucondo-transferencia-aviso" role="status">{erro}</p>}
                 {feedbackRetomada && (
                   <p className={`ucondo-retomada-feedback ${feedbackRetomada.tipo}`} role="status">
                     {feedbackRetomada.texto}
@@ -790,12 +772,15 @@ export default function TransferenciasUcondo({ userId }) {
                     onVerHistorico={filtro => { setFiltroHistorico(filtro); setAba('historico'); }}
                   />
                 )}
-                {aba === 'fila' && <ListaFila itens={abas.fila} />}
+                {aba === 'fila' && <ListaFila itens={abas.fila} agora={abas.agora} servidor={remotos.servidor} />}
                 {aba === 'historico' && (
                   <ListaHistorico
                     key={filtroHistorico}
                     itens={abas.historico}
                     filtroInicial={filtroHistorico}
+                    temMais={mais}
+                    carregandoMais={carregandoMais}
+                    onMais={() => acoes.current.mais?.()}
                     agora={Date.now()}
                     retomandoId={retomandoId}
                     onRetomar={handleRetomarEnvio}

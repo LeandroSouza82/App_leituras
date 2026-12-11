@@ -10,15 +10,23 @@
     <div id="root"></div>
     <script type="module">
       const path = window.location.pathname.replace(/\/$/, '');
-      if (path === '/confirmacao-email') {
-        import('/src/confirmacaoEmailMain.jsx');
-      } else if (path === '/redefinir-senha') {
-        import('/src/redefinirSenhaMain.jsx');
-      } else if (path === '/convite') {
-        import('/src/conviteMain.jsx');
-      } else {
-        import('/src/main.jsx');
+
+      async function iniciar() {
+        switch (path) {
+          case '/confirmacao-email': return import('/src/confirmacaoEmailMain.jsx');
+          case '/redefinir-senha': return import('/src/redefinirSenhaMain.jsx');
+          case '/convite': return import('/src/conviteMain.jsx');
+          default: return import('/src/main.jsx');
+        }
       }
+
+      iniciar().catch(error => {
+        console.error('Falha na inicialização do Fast Leituras', error);
+        const aviso = document.createElement('p');
+        aviso.setAttribute('role', 'alert');
+        aviso.textContent = 'Não foi possível abrir o Fast Leituras. Feche e abra o aplicativo novamente. Se a falha continuar, entre em contato com o suporte.';
+        document.getElementById('root').replaceChildren(aviso);
+      });
     </script>
   </body>
 </html>

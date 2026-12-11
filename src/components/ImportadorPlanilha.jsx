@@ -170,7 +170,7 @@ const syncCondominios = async (listaCondominios) => {
   return listaCondominios.length;
 };
 
-const ImportadorPlanilha = ({ onImportComplete, onStatusChange }) => {
+const ImportadorPlanilha = ({ onImportComplete, onStatusChange, conviteEquipe }) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [status, setStatus] = useState('');
 
@@ -201,7 +201,8 @@ const ImportadorPlanilha = ({ onImportComplete, onStatusChange }) => {
         const resultadoUCondo = await UCondoImportService.processarPlanilhaCadastro(
           fileName,
           data,
-          condominiosExistentes
+          condominiosExistentes,
+          conviteEquipe
         );
 
         if (resultadoUCondo?.cancelado) {
@@ -227,9 +228,12 @@ const ImportadorPlanilha = ({ onImportComplete, onStatusChange }) => {
           return;
         }
       } catch (uCondoErr) {
+        if (conviteEquipe) throw uCondoErr;
         // Captura a mensagem do fluxo uCondo para usar como fallback final amigável
         uCondoErroMsg = uCondoErr?.message || null;
       }
+
+      if (conviteEquipe) throw new Error('Escolha uma planilha do uCondo com um condomínio e um serviço.');
 
       // 3. Fallback: Planilha de Lista Geral de Múltiplos Condomínios
       let workbook;

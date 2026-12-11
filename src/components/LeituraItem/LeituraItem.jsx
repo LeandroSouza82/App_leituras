@@ -47,6 +47,8 @@ const LeituraItem = ({ leitura, onToggle, onDelete, onEdit, isFocused, focoTipo 
 
   const { statusLabel, statusClass } = leitura.completo
     ? { statusLabel: 'Concluído', statusClass: 'status-success' }
+    : leitura.conclusaoPendente
+    ? { statusLabel: 'Aguardando confirmação do uCondo', statusClass: 'status-pending' }
     : isAtrasado
     ? { statusLabel: 'Atrasado', statusClass: 'status-danger' }
     : isHoje
@@ -63,10 +65,11 @@ const LeituraItem = ({ leitura, onToggle, onDelete, onEdit, isFocused, focoTipo 
     ? 'badge-dia-warning'
     : 'badge-dia-awaiting';
 
-  const tituloModal = leitura.completo ? 'Desmarcar Leitura?' : 'Concluir Leitura?';
-  const mensagemModal = leitura.completo
+  const marcado = leitura.completo || leitura.conclusaoPendente;
+  const tituloModal = marcado ? 'Desmarcar leitura?' : 'Marcar coleta realizada?';
+  const mensagemModal = marcado
     ? `Tem certeza que deseja desmarcar a leitura do condomínio "${leitura.nome}"?`
-    : `Deseja marcar a leitura do condomínio "${leitura.nome}" como concluída neste mês?`;
+    : 'A conclusão aparecerá após a confirmação das leituras e fotos no uCondo.';
 
   // Fecha menu ao clicar fora
   useEffect(() => {
@@ -180,7 +183,9 @@ const LeituraItem = ({ leitura, onToggle, onDelete, onEdit, isFocused, focoTipo 
             <span className={`checkbox ${leitura.completo ? 'checked' : ''}`}>
               {leitura.completo ? <Check size={13} /> : null}
             </span>
-            <input type="checkbox" checked={Boolean(leitura.completo)} onChange={handleCheckboxClick} />
+            <input type="checkbox" checked={Boolean(leitura.completo)} aria-checked={leitura.conclusaoPendente ? 'mixed' : undefined}
+              aria-label={leitura.conclusaoPendente ? 'Marcação pendente de confirmação' : 'Marcar coleta realizada'}
+              onChange={handleCheckboxClick} />
           </label>
           <Building2 size={18} className="item-icon-building" />
           <h2 className="item-nome">{leitura.nome}</h2>

@@ -35,7 +35,7 @@ const momentoDoCard = card => {
 export const classificarEnvios = (cards, agora = Date.now()) => {
   const abas = { agora: [], fila: [], historico: [] };
   for (const card of cards || []) {
-    if (card.completo) { abas.historico.push(card); continue; }
+    if (card.completo || card.resolvidaPor) { abas.historico.push(card); continue; }
     if (card.falhou) {
       const momento = momentoDoCard(card);
       if (momento === null || agora - momento <= FALHA_RECENTE_MS) abas.agora.push(card);
@@ -120,9 +120,9 @@ export const tituloEtapa = card => {
 
 /** Explicação de uma linha para a falha, sem detalhes técnicos. */
 export const explicacaoFalha = card => {
-  if (card.exigeConferencia) return 'O robô encontrou uma diferença no cadastro do uCondo. Confira no AutoFast antes de continuar.';
+  if (card.exigeConferencia) return 'Confira o diagnóstico no AutoFast antes de continuar.';
   if (card.bloqueiaRetomada) return 'Parte do envio já foi confirmada. Confira as unidades restantes no AutoFast.';
-  return 'O envio parou no meio do caminho. Nada foi perdido: ele continua de onde parou.';
+  return 'Confira o último estado registrado no AutoFast antes de continuar.';
 };
 
 /** Fotos que o robô precisa enviar (unidades sem medidor não têm foto). */
@@ -133,6 +133,7 @@ export const leiturasEsperadas = card => Math.max(0, (card.total || 0) - (card.f
 /** "Água e gás · 48 leituras · 96 fotos" (concluído) ou "Pausado na foto 35 de 102". */
 export const resumoHistorico = card => {
   const servicos = rotuloServicos(card.servicos);
+  if (card.resolvidaPor) return [servicos, 'Resolvido em outro envio'].filter(Boolean).join(' · ');
   if (!card.completo && card.remoto && card.falhou) {
     const fotos = fotosEsperadas(card);
     return card.leituras >= leiturasEsperadas(card) && fotos > 0
@@ -150,5 +151,33 @@ export const resumoHistorico = card => {
 /** Contagens para os atalhos "Concluídos" e "Com falha" do histórico. */
 export const contarHistorico = cards => ({
   concluidos: (cards || []).filter(c => c.completo).length,
-  falhas: (cards || []).filter(c => !c.completo && c.falhou).length,
+  falhas: (cards || []).filter(c => !c.completo && c.falhou && !c.resolvidaPor).length,
 });
+
+const ESTADO_SERVIDOR = {
+  ocupado: 'Servidor online e ocupado',
+  disponivel: 'Servidor online e disponível',
+  offline: 'Servidor offline',
+  sem_atualizacao: 'Servidor sem atualização recente',
+};
+
+export function rotuloServidorUcondo(servidor, cards) {
+  if (cards.some(card => card.ativo && card.etapa === 'Aguardando conferência no AutoFast')) {
+    return 'Servidor aguardando conferência no AutoFast';
+  }
+  return ESTADO_SERVIDOR[servidor?.estado] || 'Estado do servidor indisponível';
+}
+
+export function envioAwsEmExecucao(cards, servidor) {
+  if (servidor?.ocupado_sem_detalhes) return null;
+  const ativos = cards.filter(card => card.destinoExecucao === 'aws'
+    && card.ativo && card.etapa !== 'Sem atualização do robô');
+  return ativos.length === 1 ? ativos[0] : null;
+}
+
+export function motivoEsperaUcondo(ativoAws, servidor, destinoExecucao) {
+  if (destinoExecucao !== 'aws') return 'Aguardando a disponibilidade do robô.';
+  if (ativoAws) return 'Aguardando a conclusão de ' + ativoAws.nome + '. O envio começa automaticamente.';
+  if (servidor?.ocupado_sem_detalhes) return 'Servidor ocupado com outro envio. Seu condomínio permanece na fila.';
+  return 'Aguardando a disponibilidade do robô.';
+}

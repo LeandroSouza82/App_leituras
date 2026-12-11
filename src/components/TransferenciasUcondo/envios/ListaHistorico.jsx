@@ -1,5 +1,6 @@
 // Aba "Histórico": tudo que já foi lançado e as falhas, por mês, com filtro.
 import { useState } from 'react';
+import DiagnosticoEnvio from './DiagnosticoEnvio';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, History, Play } from 'lucide-react';
 import {
   agruparPorMes, contarHistorico, explicacaoFalha, fotosEsperadas, leiturasEsperadas,
@@ -9,7 +10,7 @@ import {
 const FILTROS = [
   { id: 'todos', rotulo: () => 'Todos', aceita: () => true },
   { id: 'concluidos', rotulo: n => `Concluídos · ${n.concluidos}`, aceita: c => c.completo },
-  { id: 'falhas', rotulo: n => `Com falha · ${n.falhas}`, aceita: c => !c.completo && c.falhou },
+  { id: 'falhas', rotulo: n => `Com falha · ${n.falhas}`, aceita: c => !c.completo && c.falhou && !c.resolvidaPor },
 ];
 
 function DetalheEnvio({ card, agora, ocupado, retomando, onRetomar, onConferir }) {
@@ -22,8 +23,15 @@ function DetalheEnvio({ card, agora, ocupado, retomando, onRetomar, onConferir }
       <p>Fotos enviadas: <strong>{card.fotos} de {fotosEsperadas(card)}</strong></p>
       {card.semFoto > 0 && <p>Sem medidor (sem foto): <strong>{card.semFoto}</strong></p>}
       {card.enviadoPor && <p>Enviado por {card.enviadoPor}</p>}
+      {card.autoresColeta?.length > 0 && <p>Coleta registrada por {card.autoresColeta.join(', ')}</p>}
+      {card.responsavelConclusao && <p>Conclusão marcada por {card.responsavelConclusao}</p>}
       {card.atualizadoEm && <p>Última atividade: {tempoRelativo(card.atualizadoEm, agora)}</p>}
-      {falha && <p className="envios-hist-explicacao">{explicacaoFalha(card)}</p>}
+      {card.iniciadoEm && <p>Início {new Date(card.iniciadoEm).toLocaleString('pt-BR')}</p>}
+      {card.finalizadoEm && <p>Término {new Date(card.finalizadoEm).toLocaleString('pt-BR')}</p>}
+      {card.resolvidaPor && <p>Uma transferência posterior confirmou as unidades deste envio com seu próprio manifesto.</p>}
+      {card.unidadeCorrigida && <p>Unidade corrigida no envio posterior {card.unidadeCorrigida}</p>}
+      {card.diagnostico ? <DiagnosticoEnvio diagnostico={card.diagnostico} resolvidaPor={card.resolvidaPor} />
+        : falha && !card.resolvidaPor && <p className="envios-hist-explicacao">{explicacaoFalha(card)}</p>}
       {card.exigeConferencia && (
         <button type="button" className="envios-btn envios-btn--secundario" onClick={onConferir}>
           Conferir no AutoFast
@@ -40,14 +48,14 @@ function DetalheEnvio({ card, agora, ocupado, retomando, onRetomar, onConferir }
   );
 }
 
-export default function ListaHistorico({ itens, filtroInicial = 'todos', agora, retomandoId, onRetomar, onConferir }) {
+export default function ListaHistorico({ itens, filtroInicial = 'todos', agora, retomandoId, onRetomar, onConferir, temMais, carregandoMais, onMais }) {
   const [filtro, setFiltro] = useState(filtroInicial);
   const [abertoId, setAbertoId] = useState(null);
   const contagem = contarHistorico(itens);
   const ativo = FILTROS.find(f => f.id === filtro) || FILTROS[0];
   const grupos = agruparPorMes(itens.filter(ativo.aceita));
 
-  if (!itens.length) {
+  if (!itens.length && !temMais) {
     return (
       <div className="envios-vazio">
         <History size={34} aria-hidden="true" />
@@ -104,6 +112,9 @@ export default function ListaHistorico({ itens, filtroInicial = 'todos', agora, 
           </ul>
         </section>
       ))}
+      {temMais && <button type="button" className="envios-btn envios-btn--secundario" onClick={onMais} disabled={carregandoMais}>
+        {carregandoMais ? 'Carregando…' : 'Carregar mais envios'}
+      </button>}
     </div>
   );
 }
