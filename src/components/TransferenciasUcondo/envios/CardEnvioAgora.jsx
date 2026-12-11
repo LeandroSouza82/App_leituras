@@ -1,0 +1,108 @@
+// Card de um envio em andamento (ou pausado) na aba "Agora".
+import { AlertTriangle, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
+import LinhaEtapa from './LinhaEtapa';
+import {
+  explicacaoFalha, fotosEsperadas, leiturasEsperadas, nomeMes, tempoRelativo, tituloEtapa,
+} from '../../../utils/enviosUcondoApresentacao';
+
+const contagem = (feito, total) => `${feito} de ${total}`;
+
+function EtapasRemotas({ card }) {
+  const leiturasTotal = leiturasEsperadas(card);
+  const fotosTotal = fotosEsperadas(card);
+  const leiturasOk = card.leituras >= leiturasTotal && leiturasTotal > 0;
+  return (
+    <div className="envios-etapas">
+      <LinhaEtapa Icone={leiturasOk ? CheckCircle2 : ClipboardList} estado={leiturasOk ? 'ok' : 'andando'}
+        rotulo="Leituras lançadas" valor={contagem(card.leituras, leiturasTotal)} />
+      <LinhaEtapa Icone={card.fotos >= fotosTotal && fotosTotal > 0 ? CheckCircle2 : Camera}
+        estado={card.fotos >= fotosTotal && fotosTotal > 0 ? 'ok' : leiturasOk ? 'andando' : 'normal'}
+        rotulo="Fotos enviadas" valor={contagem(card.fotos, fotosTotal)} />
+      {card.semFoto > 0 && (
+        <LinhaEtapa Icone={CircleSlash} estado="neutro" rotulo="Sem medidor (sem foto)" valor={card.semFoto} />
+      )}
+    </div>
+  );
+}
+
+function SinalRobo({ card, agora }) {
+  if (!card.remoto || !card.atualizadoEm || card.completo || card.falhou) return null;
+  const quando = tempoRelativo(card.atualizadoEm, agora);
+  const semSinal = card.etapa === 'Sem atualização do robô';
+  return (
+    <p className={`envios-sinal ${semSinal ? 'sem-sinal' : ''}`}>
+      <span className="envios-sinal-ponto" aria-hidden="true" />
+      {semSinal ? `Sem sinal do robô · última atualização: ${quando}` : `Robô ativo · atualizado ${quando}`}
+    </p>
+  );
+}
+
+export default function CardEnvioAgora({
+  card, agora, ocupado, retomando, onRetomar, onConferir, sugestao,
+}) {
+  const pausado = card.falhou && !card.completo;
+  const podeAgir = (card.falhou || card.podeContinuar) && !card.completo && !card.bloqueiaRetomada && !card.sugestaoMes;
+
+  return (
+    <article className={`envios-card ${pausado ? 'pausado' : ''}`}>
+      <header className="envios-card-topo">
+        <strong className="envios-card-nome">{card.nome}</strong>
+        <span className="envios-chip">{nomeMes(card.periodo)}</span>
+      </header>
+      {card.enviadoPor && <p className="envios-card-autor">Enviado por {card.enviadoPor}</p>}
+
+      <div className="envios-card-status">
+        <span className="envios-card-titulo">
+          {pausado && <AlertTriangle size={18} aria-hidden="true" />}
+          {tituloEtapa(card)}
+        </span>
+        <span className="envios-card-percentual">{card.percentual}%</span>
+      </div>
+      <div className="envios-barra" role="progressbar" aria-valuemin={0} aria-valuemax={100}
+        aria-valuenow={card.percentual} aria-label={`${card.nome}: ${tituloEtapa(card)}`}>
+        <div className="envios-barra-preenchida" style={{ width: `${card.percentual}%` }} />
+      </div>
+
+      {card.remoto ? <EtapasRemotas card={card} /> : (
+        <div className="envios-etapas">
+          <LinhaEtapa Icone={Smartphone} estado="andando" rotulo="Subindo do celular"
+            valor={contagem(card.sincronizadas, card.total)} />
+        </div>
+      )}
+
+      {sugestao}
+
+      {pausado && !card.sugestaoMes && (
+        <div className="envios-pausa">
+          <p>{explicacaoFalha(card)}</p>
+          {card.erroPedido && !card.bloqueiaRetomada && (
+            <details className="envios-detalhe-tecnico">
+              <summary>Ver detalhe</summary>
+              {card.erroPedido}
+            </details>
+          )}
+        </div>
+      )}
+
+      {card.exigeConferencia && (
+        <button type="button" className="envios-btn envios-btn--secundario" onClick={onConferir}>
+          Conferir no AutoFast
+        </button>
+      )}
+
+      {podeAgir && (
+        <button type="button" className="envios-btn envios-btn--principal" disabled={ocupado}
+          onClick={() => onRetomar(card)}>
+          <Play size={18} aria-hidden="true" />
+          {retomando ? 'Continuando…' : 'Continuar envio'}
+        </button>
+      )}
+
+      {card.tentativaResolvida && (
+        <p className="envios-nota">As unidades deste envio foram confirmadas em outra tentativa.</p>
+      )}
+
+      <SinalRobo card={card} agora={agora} />
+    </article>
+  );
+}
