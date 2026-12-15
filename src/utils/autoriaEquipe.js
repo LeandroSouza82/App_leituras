@@ -34,9 +34,12 @@ export const mesclarStatusRemoto = (atuais, remotos, mesReferencia, pendencias =
     const remoto = porId.get(String(item.id));
     if (!remoto) return item;
     const concluidoPorNome = remoto.completo ? (remoto.concluidoPorNome || null) : null;
-    if (item.completo === remoto.completo && (item.concluidoPorNome || null) === concluidoPorNome) return item;
+    const conclusaoPendente = remoto.conclusaoPendente;
+    if (item.completo === remoto.completo && (item.concluidoPorNome || null) === concluidoPorNome
+      && item.conclusaoPendente === conclusaoPendente) return item;
     mudou = true;
-    return { ...item, completo: remoto.completo, mesReferencia, concluidoPorNome };
+    return { ...item, completo: remoto.completo, mesReferencia, concluidoPorNome,
+      ...('conclusaoPendente' in remoto ? { conclusaoPendente } : {}) };
   });
   return mudou ? resultado : atuais;
 };

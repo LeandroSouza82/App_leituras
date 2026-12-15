@@ -23,6 +23,11 @@ permissions:
 jobs:
   validar:
     runs-on: ubuntu-latest
+    # O build exige as variáveis públicas do cliente (vite.config.js), como no build do APK.
+    env:
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

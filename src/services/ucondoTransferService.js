@@ -121,36 +121,71 @@ export const processarEnviosUcondo = async userId => {
   } finally { processando = false; }
 };
 
-// O servidor devolve os envios da própria conta e, para o convidado, os envios
-// (registrados na conta gestora) dos condomínios compartilhados com ele.
-export const consultarEnviosUcondo = async userId => {
+const COLUNAS_PEDIDO = 'id,user_id,solicitado_por,condominio_id,condominio_nome,periodo,servicos,total_leituras,status,solicitacao_id,trabalhos_ids,mensagem,created_at';
+const COLUNAS_TRABALHO = 'id,user_id,servico,status,total_unidades,erros,pendencias,heartbeat_at,iniciado_em,finalizado_em,periodo,periodo_coleta,erro_mensagem,resultado_mensagem';
+const TAMANHO_PAGINA = 25;
+
+const lista = resposta => Array.isArray(resposta.data) ? resposta.data : [];
+const dadosObrigatorios = resposta => {
+  if (resposta.error) throw resposta.error;
+  return lista(resposta);
+};
+
+const consultarEmGrupos = async (ids, consultar, converter = dadosObrigatorios) => {
+  const valores = [...new Set(ids.filter(Boolean))];
+  const linhas = [];
+  for (let i = 0; i < valores.length; i += 100) {
+    linhas.push(...converter(await consultar(valores.slice(i, i + 100))));
+  }
+  return linhas;
+};
+
+const consultarDiagnosticos = resposta => resposta.error?.code === 'PGRST202' ? [] : dadosObrigatorios(resposta);
+
+const carregarDetalhes = async (client, pedidos) => {
+  const [trabalhos, lotes, continuaveis, confirmacoes, sugestoesMes] = await Promise.all([
+    consultarEmGrupos(pedidos.flatMap(p => p.trabalhos_ids || []),
+      ids => client.from('automacoes_fila').select(COLUNAS_TRABALHO).in('id', ids)),
+    consultarEmGrupos(pedidos.map(p => p.solicitacao_id),
+      ids => client.from('solicitacoes_lote').select('id,status,destino_execucao').in('id', ids)),
+    consultarEmGrupos(pedidos.filter(p => p.status === 'despachada' && p.solicitacao_id).map(p => p.id),
+      ids => client.rpc('envios_ucondo_continuaveis', { p_transferencia_ids: ids }), lista),
+    consultarEmGrupos(pedidos.map(p => p.id),
+      ids => client.rpc('confirmacoes_envios_ucondo_v2', { p_transferencia_ids: ids })),
+    consultarEmGrupos(pedidos.map(p => p.id),
+      ids => client.from('ucondo_sugestoes_mes').select('id,transferencia_id,periodo_lancado,periodo_sugerido')
+        .in('transferencia_id', ids).eq('status', 'pendente'), lista),
+  ]);
+  const diagnosticos = await consultarEmGrupos(pedidos.map(p => p.id),
+    ids => client.rpc('central_diagnosticos_ucondo', { p_ids: ids }), consultarDiagnosticos);
+  return { pedidos, trabalhos, lotes, continuaveis, confirmacoes, sugestoesMes, diagnosticos };
+};
+
+const carregarPagina = async (client, cursor) => {
+  let consulta = client.from('transferencias_ucondo').select(COLUNAS_PEDIDO)
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(TAMANHO_PAGINA + 1);
+  if (cursor) consulta = consulta.or(
+    'created_at.lt.' + cursor.created_at + ',and(created_at.eq.' + cursor.created_at + ',id.lt.' + cursor.id + ')'
+  );
+  const linhas = dadosObrigatorios(await consulta);
+  const pagina = linhas.slice(0, TAMANHO_PAGINA);
+  const ultimo = pagina.at(-1);
+  return { pagina, cursor: linhas.length > TAMANHO_PAGINA ? { id: ultimo.id, created_at: ultimo.created_at } : null };
+};
+
+export const consultarEnviosUcondo = async (userId, { cursor, transferenciasExtras = [] } = {}) => {
   const { client, assertActive } = await contexto(userId);
-  const [pedidos, pessoas] = await Promise.all([
-    client.from('transferencias_ucondo').select('id,user_id,solicitado_por,condominio_id,condominio_nome,periodo,servicos,total_leituras,status,solicitacao_id,trabalhos_ids,mensagem,created_at')
-      .order('created_at', { ascending: false }).limit(40),
-    // Nomes para "Enviado por ...". Sem a RPC, a pílula segue sem o nome.
-    Promise.resolve().then(() => client.rpc('equipe_pessoas')).catch(() => ({ data: [] })),
+  const [{ pagina, cursor: proximaPagina }, central, pessoas] = await Promise.all([
+    carregarPagina(client, cursor),
+    cursor ? { data: null } : client.rpc('central_envios_ucondo'),
+    cursor ? { data: [] } : client.rpc('equipe_pessoas'),
   ]);
-  if (pedidos.error) throw pedidos.error;
-  const ids = [...new Set(pedidos.data.flatMap(p => p.trabalhos_ids || []))];
-  const lotes = [...new Set(pedidos.data.map(p => p.solicitacao_id).filter(Boolean))];
-  const despachados = pedidos.data.filter(p => p.status === 'despachada' && p.solicitacao_id).map(p => p.id);
-  const pedidoIds = pedidos.data.map(p => p.id);
-  const [trabalhos, solicitacoes, continuaveis, confirmacoes, sugestoes] = await Promise.all([
-    ids.length ? client.from('automacoes_fila').select('id,user_id,servico,status,total_unidades,erros,pendencias,heartbeat_at,resultado_mensagem').in('id',ids) : { data: [] },
-    lotes.length ? client.from('solicitacoes_lote').select('id,status').in('id',lotes) : { data: [] },
-    despachados.length ? client.rpc('envios_ucondo_continuaveis', { p_transferencia_ids: despachados }) : { data: [] },
-    pedidoIds.length ? client.rpc('confirmacoes_envios_ucondo_v2', { p_transferencia_ids: pedidoIds }) : { data: [] },
-    // "Mês já lançado no uCondo": perguntas pendentes do robô. Servidor antigo: sem perguntas.
-    pedidoIds.length ? Promise.resolve().then(() => client.from('ucondo_sugestoes_mes')
-      .select('id,transferencia_id,periodo_lancado,periodo_sugerido')
-      .in('transferencia_id', pedidoIds).eq('status', 'pendente')).catch(() => ({ data: [] })) : { data: [] },
-  ]);
+  if (central.error && central.error.code !== 'PGRST202') throw central.error;
+  const idsDaPagina = new Set(pagina.map(p => p.id));
+  const outrosIds = [...(central.data?.ativos || []), ...transferenciasExtras].filter(id => !idsDaPagina.has(id));
+  const outros = await consultarEmGrupos(outrosIds,
+    ids => client.from('transferencias_ucondo').select(COLUNAS_PEDIDO).in('id', ids));
+  const detalhes = await carregarDetalhes(client, [...pagina, ...outros]);
   assertActive();
-  if (trabalhos.error || solicitacoes.error || confirmacoes.error) throw trabalhos.error || solicitacoes.error || confirmacoes.error;
-  return { pedidos: pedidos.data, trabalhos: trabalhos.data, lotes: solicitacoes.data,
-    continuaveis: Array.isArray(continuaveis.data) ? continuaveis.data : [],
-    confirmacoes: Array.isArray(confirmacoes.data) ? confirmacoes.data : [],
-    sugestoesMes: !sugestoes?.error && Array.isArray(sugestoes?.data) ? sugestoes.data : [],
-    pessoas: !pessoas?.error && Array.isArray(pessoas?.data) ? pessoas.data : [] };
+  return { ...detalhes, cursor: proximaPagina, servidor: central.data?.servidor || null, pessoas: lista(pessoas) };
 };

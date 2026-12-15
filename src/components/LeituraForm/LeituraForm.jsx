@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { listarPermissoesCadastroEquipe } from '../../services/equipeService';
 import { Plus } from 'lucide-react';
 import Toast, { useToast } from '../Toast/Toast';
 import ImportadorPlanilha from '../ImportadorPlanilha';
@@ -52,6 +53,16 @@ const stripCurrencyFormatting = (value) =>
 const LeituraForm = ({ adicionarLeitura, onImportSuccess, onRecarregarCondominios }) => {
   const [form, setForm] = useState(initialState);
   const [salvando, setSalvando] = useState(false);
+  const [equipes, setEquipes] = useState([]);
+  const idCadastro = useRef(null);
+  useEffect(() => {
+    let ativo = true;
+    listarPermissoesCadastroEquipe().then(lista => {
+      const porGestor = new Map(lista.filter(p => p.permitido && !p.gerenciavel).map(p => [p.gestor_id, p]));
+      if (ativo) setEquipes([...porGestor.values()]);
+    }).catch(() => {});
+    return () => { ativo = false; };
+  }, []);
   const { toast, showToast, dismissToast } = useToast();
 
   const handleImportSuccess = (total, mensagem) => {
@@ -66,6 +77,7 @@ const LeituraForm = ({ adicionarLeitura, onImportSuccess, onRecarregarCondominio
 
   const handleChange = (event) => {
     const { name, value } = event.target;
+    idCadastro.current = null;
 
     if (name === 'valor') {
       const cleanValue = value.replace(/[^0-9\.,]/g, '');
@@ -111,7 +123,9 @@ const LeituraForm = ({ adicionarLeitura, onImportSuccess, onRecarregarCondominio
 
     setSalvando(true);
     try {
+      if (form.conviteEquipe && !idCadastro.current) idCadastro.current = crypto.randomUUID();
       const salvou = await adicionarLeitura({
+        ...(form.conviteEquipe ? { conviteEquipe: form.conviteEquipe, idCadastroEquipe: idCadastro.current } : {}),
         nome: form.nome.trim(),
         apartamentos: form.apartamentos,
         valor: valorNumerico,
@@ -122,7 +136,7 @@ const LeituraForm = ({ adicionarLeitura, onImportSuccess, onRecarregarCondominio
         contatoSindico: form.contatoSindico.trim(),
       });
 
-      if (salvou === true) setForm(initialState);
+      if (salvou === true) { idCadastro.current = null; setForm(initialState); }
     } catch (error) {
       showToast('Não foi possível guardar o cadastro. Os campos foram mantidos.', 'error');
     } finally {
@@ -147,6 +161,17 @@ const LeituraForm = ({ adicionarLeitura, onImportSuccess, onRecarregarCondominio
               {/* SEÇÃO 1: Dados Básicos */}
               <div className="form-section">
                 <p className="form-section-title">Dados básicos</p>
+                {equipes.length > 0 && (
+                  <label className="field field-full">
+                    <span>Vínculo do condomínio</span>
+                    <select name="conviteEquipe" value={form.conviteEquipe || ''} onChange={handleChange}>
+                      <option value="">Cadastro pessoal</option>
+                      {equipes.map((equipe, i) => <option key={equipe.convite_id} value={equipe.convite_id}>
+                        {equipe.gestor_nome || 'Equipe ' + (i + 1)}
+                      </option>)}
+                    </select>
+                  </label>
+                )}
 
                 <label className="field field-full">
                   <span>Nome do condomínio</span>
@@ -227,6 +252,7 @@ const LeituraForm = ({ adicionarLeitura, onImportSuccess, onRecarregarCondominio
           {/* ── BOTÃO DE PLANILHA FORA DO CARD ── */}
           <ImportadorPlanilha
             onImportComplete={handleImportSuccess}
+            conviteEquipe={form.conviteEquipe}
             onStatusChange={(message) => {
               if (!message.toLowerCase().includes('processando')) {
                 if (message.toLowerCase().includes('sucesso')) {

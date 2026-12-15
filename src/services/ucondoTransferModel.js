@@ -46,7 +46,14 @@ export const progressoTransferencia = (pedido, trabalhos, lote, agora = Date.now
   const esperados = pedido.total_leituras || pedido.manifesto?.length || 0;
   const ids = pedido.trabalhos_ids || [];
   const selecionados = ids.map(id => trabalhos.find(t => t.id === id && t.user_id === pedido.user_id)).filter(Boolean);
-  const etapas = selecionados.map(t => ({ ...confirmarEtapasTrabalho(t), servico: t.servico }));
+  const etapas = selecionados.map(t => {
+    const e = confirmarEtapasTrabalho(t);
+    if (!e.completo && t.contagensConfirmadas) {
+      e.leituras = Math.min(e.total - e.foraGrade, Math.max(e.leituras || 0, t.contagensConfirmadas.leituras));
+      e.fotos = Math.min(e.total - e.semFoto, Math.max(e.fotos || 0, t.contagensConfirmadas.fotos));
+    }
+    return { ...e, servico: t.servico };
+  });
   const etapasComEvidencias = [...etapas];
   let evidenciasExternas = false;
   const parciais = new Set();
@@ -98,7 +105,7 @@ export const progressoTransferencia = (pedido, trabalhos, lote, agora = Date.now
     || (!emRetomada && ['erro', 'cancelado'].includes(lote?.status))
     || selecionados.some(t => ['erro', 'cancelada', 'concluida_com_pendencias'].includes(t.status)));
   const ativo = selecionados.find(t => t.status === 'em_andamento');
-  const aguardaDecisao = ativo && /aguardando[^.]*decis[aã]o|aguardando[^.]*substitui/i.test(ativo.resultado_mensagem || '');
+  const aguardaDecisao = ativo && /aguardando[^.]*decis[aã]o|aguardando[^.]*substitui|aguardando[^.]*captcha|aguardando[^.]*verifica[cç][aã]o humana/i.test(ativo.resultado_mensagem || '');
   const semSinal = ativo && (!ativo.heartbeat_at || agora - new Date(ativo.heartbeat_at).getTime() > 90000);
   let etapa = completo ? 'Concluído no uCondo' : exigeConferencia ? 'Conferência necessária' : falhou ? 'Precisa de atenção'
     : pedido.status === 'aguardando' ? 'Na fila do servidor'
@@ -110,6 +117,10 @@ export const progressoTransferencia = (pedido, trabalhos, lote, agora = Date.now
   const percentual = completo ? 100 : esperados ? Math.min(99, Math.floor((leituras + foraGrade + fotos + semFoto) * 100 / (2 * esperados))) : 0;
   return { etapa, percentual, leituras, fotos, semFoto, foraGrade, servicosPendentes, total: esperados, completo, falhou,
     tentativaResolvida, bloqueiaRetomada, exigeConferencia,
+    ativo: Boolean(ativo), servicoAtual: ativo?.servico, periodoLancamento: ativo?.periodo || selecionados[0]?.periodo,
+    unidadeAtual: ativo?.resultado_mensagem?.match(/Fotos: (?:conferindo se a foto da unidade (.{1,80}?) ficou salva|foto da unidade (.{1,80}?) confirmada) no uCondo\./i)?.slice(1).find(Boolean),
+    iniciadoEm: selecionados.map(t => t.iniciado_em).filter(Boolean).sort()[0],
+    finalizadoEm: selecionados.map(t => t.finalizado_em).filter(Boolean).sort().at(-1),
     atualizadoEm: selecionados.map(t => t.heartbeat_at).filter(Boolean).sort().at(-1),
     detalhe: completo ? 'Leituras e fotos confirmadas no uCondo.'
       : exigeConferencia ? 'Conclusão não confirmada pelo servidor. A última tentativa parou por divergência no cadastro do uCondo. Confira no AutoFast antes de tentar novamente.'
