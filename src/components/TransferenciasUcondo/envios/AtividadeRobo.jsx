@@ -11,7 +11,11 @@ function IlustracaoRobo({ estado }) {
         <path d="M53 40V27" /><circle cx="53" cy="22" r="5" fill="white" />
         <path d="M18 61h-7v17h7m70-17h7v17h-7" />
         <rect x="18" y="40" width="70" height="57" rx="17" fill="white" />
-        <path d="M33 65q5-9 11 0m18 0q5-9 11 0M44 81q9 6 18 0" />
+        {estado === 'pausado' ? (
+          <path d="M35 64l9 4m17 0 9-4M44 85q9-11 18 0" />
+        ) : (
+          <path d="M33 65q5-9 11 0m18 0q5-9 11 0M44 81q9 6 18 0" />
+        )}
       </g>
       {estado === 'trabalhando' && (
         <g className="envios-robo-foto">
