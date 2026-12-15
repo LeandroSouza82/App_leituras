@@ -151,6 +151,57 @@
 .envios-etapa--neutro { color: #62748a; }
 .envios-etapa--neutro .envios-etapa-valor { font-weight: 500; }
 
+.envios-servicos {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.envios-servico {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #16324f;
+  font-size: 14px;
+}
+
+.envios-servico--ativo { background: #e3f0fc; }
+.envios-servico--pausado { background: #fff2db; }
+.envios-servico--ok { background: #edf8f0; }
+.envios-servico--agua { background: #e3f0fc; --envios-servico-cor: #1556a6; }
+.envios-servico--gas { background: #fff2db; --envios-servico-cor: #925500; }
+.envios-servico--energia { background: #f0e8ff; --envios-servico-cor: #6339a0; }
+
+.envios-servico-nome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.envios-servico-icone {
+  flex: none;
+  color: var(--envios-servico-cor, currentColor);
+}
+
+.envios-servico-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.envios-servico-linha strong { font-weight: 700; }
+.envios-servico-estado { font-weight: 600; }
+.envios-servico--ativo .envios-servico-estado { color: #1556a6; }
+.envios-servico--pausado .envios-servico-estado { color: #8a4507; }
+.envios-servico--ok .envios-servico-estado { color: #17643a; }
+.envios-servico p { margin: 0; }
+
 .envios-pausa {
   margin-top: 10px;
   padding: 10px 12px;
@@ -175,24 +226,53 @@
 }
 
 .envios-sinal {
-  display: flex;
+  display: grid;
+  grid-template-columns: clamp(68px, 22vw, 105px) minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
-  margin: 10px 0 0;
-  color: #62748a;
-  font-size: 12.5px;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #e3f0fc;
+  color: #174d91;
+  font-size: 13px;
 }
 
-.envios-sinal-ponto {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #16a34a;
+.envios-sinal--aguardando { background: #fff2db; color: #743907; }
+.envios-sinal--pausado { background: #faece8; color: #823629; }
+.envios-robo-ilustracao { display: block; width: 100%; height: auto; }
+.envios-sinal p { margin: 2px 0 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .envios-sinal--trabalhando .envios-robo-cabeca {
+    animation: envios-robo-movimento 2s ease-in-out infinite alternate;
+    transform-origin: center;
+    transform-box: fill-box;
+  }
+  .envios-robo-foto { animation: envios-robo-foto 2.6s ease-in-out infinite; }
+  .envios-robo-ampulheta {
+    animation: envios-robo-ampulheta 2.8s ease-in-out infinite;
+    transform-origin: center;
+    transform-box: fill-box;
+  }
 }
 
-.envios-sinal.sem-sinal .envios-sinal-ponto {
-  background: #e08a1e;
+@keyframes envios-robo-movimento {
+  from { transform: translateY(1px) rotate(-2deg); }
+  to { transform: translateY(-4px) rotate(3deg); }
 }
+
+@keyframes envios-robo-foto {
+  0%, 20% { opacity: 0; transform: translate(-10px, 12px); }
+  40%, 70% { opacity: 1; transform: translate(0, 0); }
+  100% { opacity: 0; transform: translate(8px, -8px); }
+}
+
+@keyframes envios-robo-ampulheta {
+  0%, 65% { transform: rotate(0); }
+  90%, 100% { transform: rotate(180deg); }
+}
+
 
 .envios-nota {
   margin: 8px 0 0;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { progressoTransferencia, confirmarEtapasTrabalho, contarSincronizadas, lerEnvios, gravarEnvios, separarHistoricoTransferencias } from '../src/services/ucondoTransferModel.js';
+import { sinalRoboRecente, progressoTransferencia, confirmarEtapasTrabalho, contarSincronizadas, lerEnvios, gravarEnvios, separarHistoricoTransferencias } from '../src/services/ucondoTransferModel.js';
 
 const pedido = { user_id: 'A', servicos: ['AGUA'], trabalhos_ids: ['job'], total_leituras: 20, status: 'despachada' };
 const job = { id: 'job', user_id: 'A', total_unidades: 20, status: 'em_andamento', heartbeat_at: new Date().toISOString(),
@@ -161,4 +161,48 @@ test('conclusão comprovada em outro manifesto encerra a falha, incluindo fotos 
   assert.equal(estado.percentual,100);
   assert.equal(estado.semFoto,4);
   assert.equal(estado.etapa,'Concluído no uCondo');
+});
+
+
+test('mantém Água pausada, Gás ativo e Energia concluída com fotos por serviço', () => {
+  const pedidoMisto = { ...pedido, total_leituras: 660, servicos: ['AGUA', 'GAS', 'ENERGIA'],
+    trabalhos_ids: ['job', 'gas', 'energia'] };
+  const agua = { ...job, servico: 'AGUA', status: 'erro', total_unidades: 220,
+    resultado_mensagem: 'Leituras conferidas: 220/220 unidades. Fotos confirmadas: 144/220 unidades.' };
+  const gas = { ...job, id: 'gas', servico: 'GAS', total_unidades: 220,
+    resultado_mensagem: 'Leituras conferidas: 220/220 unidades. Fotos confirmadas: 29/220 unidades.' };
+  const energia = { ...job, id: 'energia', servico: 'ENERGIA', status: 'concluida', total_unidades: 220,
+    resultado_mensagem: 'Fluxo completo concluído (ENERGIA): 220 unidades com leituras conferidas (219 fotos confirmadas, 1 marcadas sem foto).' };
+
+  const progresso = progressoTransferencia(pedidoMisto, [agua, gas, energia], { status: 'em_andamento' });
+  assert.equal(progresso.fotos, 392);
+  assert.equal(progresso.loteEmAndamento, true);
+  assert.deepEqual(progresso.progressoPorServico, [
+    { servico: 'AGUA', estado: 'Pausado', tom: 'pausado', fotos: 144, totalFotos: 220 },
+    { servico: 'GAS', estado: 'Enviando fotos', tom: 'ativo', fotos: 29, totalFotos: 220 },
+    { servico: 'ENERGIA', estado: 'Concluído', tom: 'ok', fotos: 219, totalFotos: 219 },
+  ]);
+
+  const encerrado = progressoTransferencia(pedidoMisto, [agua, { ...gas, status: 'erro' }, energia], { status: 'erro' });
+  assert.equal(encerrado.loteEmAndamento, false);
+});
+
+
+test('usa o sinal do trabalho ativo e mostra a unidade mesmo sem uma foto nova confirmada', () => {
+  const agora = Date.parse('2026-12-15T16:00:00Z');
+  const heartbeat_at = new Date(agora - 10_000).toISOString();
+  const trabalhando = { ...job, heartbeat_at, servico: 'AGUA',
+    resultado_mensagem: 'Leituras conferidas: 20/20 unidades. Fotos confirmadas: 12/20 unidades. Fotos: preparando unidade A-0710 (13/20).' };
+  const emAndamento = progressoTransferencia(pedido, [trabalhando], { status: 'em_andamento' }, agora);
+
+  assert.equal(emAndamento.fotos, 12);
+  assert.deepEqual(emAndamento.atividadeRobo, {
+    sinalEm: heartbeat_at, aguardaDecisao: false, unidade: 'A-0710', etapa: 'Preparando foto',
+  });
+  assert.equal(sinalRoboRecente(heartbeat_at, agora), true);
+  assert.equal(sinalRoboRecente(heartbeat_at, agora + 90_000), false);
+  assert.equal(sinalRoboRecente('inválido', agora), false);
+
+  const pausado = progressoTransferencia(pedido, [{ ...trabalhando, status: 'erro' }], { status: 'erro' }, agora);
+  assert.equal(pausado.atividadeRobo, null);
 });

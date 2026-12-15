@@ -131,6 +131,7 @@ export default function TransferenciasUcondo({ userId }) {
     condominioId: p.condominio_id,
     servicos: p.servicos || [],
     ...progresso,
+    servidorOnline: lote?.destino_execucao === 'aws' && ['ocupado', 'disponivel'].includes(remotos.servidor?.estado),
     destinoExecucao: lote?.destino_execucao || (p.status === 'aguardando' ? 'aws' : null),
     // A tentativa corrigida confirma seu próprio manifesto e mantém a falha anterior auditável.
     completo: progresso.completo && !resolvidaPor,
@@ -759,7 +760,6 @@ export default function TransferenciasUcondo({ userId }) {
                 {aba === 'agora' && (
                   <PainelAgora
                     itens={abas.agora}
-                    agora={Date.now()}
                     contagemHistorico={contarHistorico(abas.historico)}
                     retomandoId={retomandoId}
                     onRetomar={handleRetomarEnvio}
