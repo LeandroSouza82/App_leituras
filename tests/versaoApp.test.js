@@ -70,3 +70,22 @@ test('consulta pública usa a chave anônima e tolera falhas', async () => {
   assert.equal(await buscarConfigVersaoPublica(env, async () => { throw new Error('offline'); }), null);
   assert.equal(await buscarConfigVersaoPublica({}, ok), null);
 });
+
+test('convite oferece o APK da última release do GitHub quando é a mais nova', async () => {
+  const { buscarUltimaReleaseGithub, normalizarReleaseGithub, versaoMaisNova, compararVersoes } = await import('../src/services/versaoAppService.js');
+  const release = {
+    tag_name: 'v1.2.39', draft: false, prerelease: false,
+    assets: [{ name: 'Fast-Leituras-1.2.39.apk', browser_download_url: 'https://github.com/LeandroSouza82/App_leituras/releases/download/v1.2.39/Fast-Leituras-1.2.39.apk' }],
+  };
+  const github = await buscarUltimaReleaseGithub(async () => ({ ok: true, json: async () => release }));
+  assert.deepEqual(github, { nome: '1.2.39', url: release.assets[0].browser_download_url });
+  assert.equal(await buscarUltimaReleaseGithub(async () => ({ ok: false })), null);
+  assert.equal(await buscarUltimaReleaseGithub(async () => { throw new Error('offline'); }), null);
+  assert.equal(normalizarReleaseGithub({ ...release, prerelease: true }), null);
+  assert.equal(normalizarReleaseGithub({ ...release, assets: [{ name: 'x.apk', browser_download_url: 'https://outro.site/x.apk' }] }), null);
+
+  assert.ok(compararVersoes('1.2.39', '1.2.4') > 0);
+  assert.equal(versaoMaisNova(github, { nome: '1.2.34', url: 'https://a/1.apk' }).nome, '1.2.39');
+  assert.equal(versaoMaisNova(null, { nome: '1.2.40', url: 'https://a/2.apk' }, github).nome, '1.2.40');
+  assert.equal(versaoMaisNova(null, null), null);
+});
