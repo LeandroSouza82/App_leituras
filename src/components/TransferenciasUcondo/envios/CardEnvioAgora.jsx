@@ -1,5 +1,7 @@
 // Card de um envio em andamento (ou pausado) na aba "Agora".
-import { AlertTriangle, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
+import { AlertTriangle, Bot, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { sinalRoboRecente } from '../../../services/ucondoTransferModel';
 import LinhaEtapa from './LinhaEtapa';
 import DiagnosticoEnvio from './DiagnosticoEnvio';
 import {
@@ -54,20 +56,33 @@ function ProgressoPorServico({ servicos, aguardar }) {
   );
 }
 
-function SinalRobo({ card, agora }) {
-  if (!card.remoto || !card.atualizadoEm || card.completo || card.falhou) return null;
-  const quando = tempoRelativo(card.atualizadoEm, agora);
-  const semSinal = card.etapa === 'Sem atualização do robô';
+function SinalRobo({ atividade, servico }) {
+  const [agora, setAgora] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setAgora(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  const quando = tempoRelativo(atividade.sinalEm, agora);
+  const semSinal = !sinalRoboRecente(atividade.sinalEm, agora);
+  const trabalhando = !semSinal && !atividade.aguardaDecisao;
+  const titulo = semSinal ? 'Sem atualização do robô'
+    : atividade.aguardaDecisao ? 'Robô aguardando conferência' : 'Robô trabalhando';
   return (
-    <p className={`envios-sinal ${semSinal ? 'sem-sinal' : ''}`}>
-      <span className="envios-sinal-ponto" aria-hidden="true" />
-      {semSinal ? `Sem sinal do robô · última atualização: ${quando}` : `Robô ativo · atualizado ${quando}`}
-    </p>
+    <div className={`envios-sinal ${semSinal ? 'sem-sinal' : ''} ${trabalhando ? 'trabalhando' : ''}`}>
+      <span className="envios-sinal-robo" aria-hidden="true"><Bot size={24} /></span>
+      <div>
+        <strong role="status">{titulo}{servico && ` · ${rotuloServicos([servico])}`}</strong>
+        {atividade.unidade && (
+          <p>{semSinal ? 'Última unidade registrada' : atividade.etapa} · Unidade {atividade.unidade}</p>
+        )}
+        {quando && <p>Última atualização {quando}</p>}
+      </div>
+    </div>
   );
 }
 
 export default function CardEnvioAgora({
-  card, agora, ocupado, retomando, onRetomar, onConferir, sugestao,
+  card, ocupado, retomando, onRetomar, onConferir, sugestao,
 }) {
   const porServico = card.remoto && card.progressoPorServico?.length > 1;
   const falhou = card.falhou && !card.completo;
@@ -107,7 +122,9 @@ export default function CardEnvioAgora({
 
       {porServico && <ProgressoPorServico servicos={card.progressoPorServico} aguardar={card.loteEmAndamento} />}
 
-      {card.unidadeAtual && <p className="envios-nota">Unidade {card.unidadeAtual}</p>}
+      {card.remoto && !card.completo && card.atividadeRobo && (
+        <SinalRobo atividade={card.atividadeRobo} servico={card.servicoAtual} />
+      )}
 
       {sugestao}
 
@@ -134,7 +151,6 @@ export default function CardEnvioAgora({
         <p className="envios-nota">As unidades deste envio foram confirmadas em outra tentativa.</p>
       )}
 
-      <SinalRobo card={card} agora={agora} />
     </article>
   );
 }

@@ -214,21 +214,39 @@
 .envios-sinal {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 10px 0 0;
-  color: #62748a;
-  font-size: 12.5px;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef4fa;
+  color: #16324f;
+  font-size: 13px;
 }
 
-.envios-sinal-ponto {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #16a34a;
+.envios-sinal.trabalhando { background: #e3f0fc; }
+.envios-sinal.sem-sinal { background: #fff2db; color: #743907; }
+
+.envios-sinal-robo {
+  display: inline-grid;
+  flex: 0 0 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  color: inherit;
+  background: #ffffff;
 }
 
-.envios-sinal.sem-sinal .envios-sinal-ponto {
-  background: #e08a1e;
+.envios-sinal p { margin: 2px 0 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .envios-sinal.trabalhando .envios-sinal-robo svg {
+    animation: envios-robo-em-atividade 1.3s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes envios-robo-em-atividade {
+  from { transform: translateY(1px) rotate(-6deg); }
+  to { transform: translateY(-2px) rotate(6deg); }
 }
 
 .envios-nota {

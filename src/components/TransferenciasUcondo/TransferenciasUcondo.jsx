@@ -759,7 +759,6 @@ export default function TransferenciasUcondo({ userId }) {
                 {aba === 'agora' && (
                   <PainelAgora
                     itens={abas.agora}
-                    agora={Date.now()}
                     contagemHistorico={contarHistorico(abas.historico)}
                     retomandoId={retomandoId}
                     onRetomar={handleRetomarEnvio}
