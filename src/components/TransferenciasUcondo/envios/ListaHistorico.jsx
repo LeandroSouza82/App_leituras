@@ -3,7 +3,7 @@ import { useState } from 'react';
 import DiagnosticoEnvio from './DiagnosticoEnvio';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, History, Play } from 'lucide-react';
 import {
-  agruparPorMes, contarHistorico, explicacaoFalha, fotosEsperadas, leiturasEsperadas,
+  agruparPorMes, contarHistorico, dataEventoHistorico, explicacaoFalha, fotosEsperadas, leiturasEsperadas,
   resumoHistorico, rotuloServicos, tempoRelativo,
 } from '../../../utils/enviosUcondoApresentacao';
 
@@ -98,7 +98,7 @@ export default function ListaHistorico({ itens, filtroInicial = 'todos', agora, 
                       <span>{resumoHistorico(card)}</span>
                     </span>
                     <span className="envios-hist-lado">
-                      <span>{tempoRelativo(card.atualizadoEm || card.criadoEm, agora)}</span>
+                      <span>{tempoRelativo(dataEventoHistorico(card), agora)}</span>
                       <Seta size={16} aria-hidden="true" />
                     </span>
                   </button>

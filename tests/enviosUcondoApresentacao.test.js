@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  pedidosLocaisPendentes, classificarEnvios, agruparPorMes, rotuloMes, rotuloServicos,
+  pedidosLocaisPendentes, classificarEnvios, agruparPorMes, dataEventoHistorico, rotuloMes, rotuloServicos,
   tempoRelativo, tituloEtapa, resumoHistorico, contarHistorico, FALHA_RECENTE_MS,
 } from '../src/utils/enviosUcondoApresentacao.js';
 
@@ -47,6 +47,23 @@ test('histórico agrupado por mês, do mais recente para o mais antigo', () => {
   const grupos = agruparPorMes([card({ periodo: '2026-11' }), card({ periodo: '2027-01' }), card()]);
   assert.deepEqual(grupos.map(g => g.rotulo), ['Janeiro de 2027', 'Dezembro de 2026', 'Novembro de 2026']);
   assert.equal(rotuloMes('xx'), 'Sem mês');
+});
+
+test('histórico lista primeiro quem terminou por último, mesmo se o pedido foi criado antes', () => {
+  const ilha = card({ id: 'ilha', completo: true, finalizadoEm: '2026-12-02T18:00:00Z',
+    criadoEm: '2026-12-02T14:00:00Z' });
+  const vivaldi = card({ id: 'vivaldi', completo: true, finalizadoEm: '2026-12-15T17:38:43Z',
+    criadoEm: '2026-12-01T14:00:00Z' });
+  const leParque = card({ id: 'le-parque', completo: true, finalizadoEm: '2026-12-14T18:00:00Z' });
+  const legado = card({ id: 'legado', falhou: true, finalizadoEm: 'inválida',
+    atualizadoEm: '2026-12-10T22:00:00Z' });
+  const origem = [ilha, vivaldi, leParque, legado];
+
+  assert.deepEqual(agruparPorMes(origem)[0].itens.map(item => item.id),
+    ['vivaldi', 'le-parque', 'legado', 'ilha']);
+  assert.equal(dataEventoHistorico(vivaldi), vivaldi.finalizadoEm);
+  assert.equal(dataEventoHistorico(legado), legado.atualizadoEm);
+  assert.equal(origem[0], ilha);
 });
 
 test('textos amigáveis', () => {

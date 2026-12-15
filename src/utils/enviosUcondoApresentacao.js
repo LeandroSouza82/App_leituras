@@ -60,7 +60,10 @@ export const nomeMes = periodo => {
   return mes >= 1 && mes <= 12 ? MESES[mes - 1] : '';
 };
 
-/** Agrupa por mês de lançamento, do mais recente para o mais antigo. */
+export const dataEventoHistorico = card =>
+  [card.finalizadoEm, card.atualizadoEm, card.criadoEm].find(data => Number.isFinite(Date.parse(data)));
+
+/** Agrupa por mês e ordena os envios pelo término dentro de cada grupo. */
 export const agruparPorMes = cards => {
   const grupos = new Map();
   for (const card of cards || []) {
@@ -70,7 +73,12 @@ export const agruparPorMes = cards => {
   }
   return [...grupos.entries()]
     .sort(([a], [b]) => b.localeCompare(a))
-    .map(([periodo, itens]) => ({ periodo, rotulo: rotuloMes(periodo), itens }));
+    .map(([periodo, itens]) => ({
+      periodo,
+      rotulo: rotuloMes(periodo),
+      itens: itens.sort((a, b) =>
+        (Date.parse(dataEventoHistorico(b)) || 0) - (Date.parse(dataEventoHistorico(a)) || 0)),
+    }));
 };
 
 /** ["AGUA","GAS"] -> "Água e gás". */
