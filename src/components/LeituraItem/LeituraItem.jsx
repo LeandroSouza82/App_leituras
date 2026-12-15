@@ -94,9 +94,11 @@ const LeituraItem = ({ leitura, onToggle, onDelete, onEdit, isFocused, focoTipo 
     setMostrarModal(false);
   };
 
+  // No card recebido por convite, "Editar" mexe só no valor do próprio membro.
+  // O cadastro continua do gestor; o membro altera para todos apenas o GPS (menu "...").
   const abrirEdicao = () => {
     setMenuMaisAberto(false);
-    setModoEdicao('cadastro');
+    setModoEdicao(leitura.compartilhado ? 'valor' : 'cadastro');
   };
 
   const temGps = leitura.latitude != null && leitura.longitude != null;
