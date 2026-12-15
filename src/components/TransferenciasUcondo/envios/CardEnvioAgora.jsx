@@ -1,11 +1,17 @@
 // Card de um envio em andamento (ou pausado) na aba "Agora".
-import { AlertTriangle, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, CircleSlash, ClipboardList, Droplet, Flame, Play, Smartphone, Zap } from 'lucide-react';
 import AtividadeRobo from './AtividadeRobo';
 import LinhaEtapa from './LinhaEtapa';
 import DiagnosticoEnvio from './DiagnosticoEnvio';
 import {
   explicacaoFalha, fotosEsperadas, leiturasEsperadas, rotuloMes, rotuloServicos, tituloEtapa,
 } from '../../../utils/enviosUcondoApresentacao';
+
+const VISUAL_SERVICOS = new Map([
+  ['AGUA', { classe: 'agua', Icone: Droplet }],
+  ['GAS', { classe: 'gas', Icone: Flame }],
+  ['ENERGIA', { classe: 'energia', Icone: Zap }],
+]);
 
 const contagem = (feito, total) => `${feito} de ${total}`;
 
@@ -32,25 +38,33 @@ function ProgressoPorServico({ servicos, aguardar }) {
   const ativo = servicos.find(s => s.tom === 'ativo');
   return (
     <ul className="envios-servicos" aria-label="Progresso por serviço">
-      {servicos.map(s => (
-        <li key={s.servico} className={`envios-servico envios-servico--${s.tom} ${s.servico === 'AGUA' ? 'envios-servico--agua' : s.servico === 'GAS' ? 'envios-servico--gas' : ''}`}>
-          <div className="envios-servico-linha">
-            <strong>{rotuloServicos([s.servico])}</strong>
-            <span className="envios-servico-estado">{s.estado}</span>
-          </div>
-          {s.fotos !== null && s.totalFotos !== null && (
+      {servicos.map(s => {
+        const visual = VISUAL_SERVICOS.get(s.servico);
+        const classe = visual ? ` envios-servico--${visual.classe}` : '';
+        const Icone = visual?.Icone;
+        return (
+          <li key={s.servico} className={`envios-servico envios-servico--${s.tom}${classe}`}>
             <div className="envios-servico-linha">
-              <span>Fotos confirmadas</span>
-              <strong>{contagem(s.fotos, s.totalFotos)}</strong>
+              <strong className="envios-servico-nome">
+                {Icone && <Icone className="envios-servico-icone" size={18} aria-hidden="true" />}
+                {rotuloServicos([s.servico])}
+              </strong>
+              <span className="envios-servico-estado">{s.estado}</span>
             </div>
-          )}
-          {aguardar && s.tom === 'pausado' && (
-            <p>{ativo
-              ? `Aguarde o envio de ${rotuloServicos([ativo.servico])} terminar para retomar ${rotuloServicos([s.servico])}.`
-              : 'Aguarde o envio em andamento terminar para retomar.'}</p>
-          )}
-        </li>
-      ))}
+            {s.fotos !== null && s.totalFotos !== null && (
+              <div className="envios-servico-linha">
+                <span>Fotos confirmadas</span>
+                <strong>{contagem(s.fotos, s.totalFotos)}</strong>
+              </div>
+            )}
+            {aguardar && s.tom === 'pausado' && (
+              <p>{ativo
+                ? `Aguarde o envio de ${rotuloServicos([ativo.servico])} terminar para retomar ${rotuloServicos([s.servico])}.`
+                : 'Aguarde o envio em andamento terminar para retomar.'}</p>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

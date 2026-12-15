@@ -172,8 +172,20 @@
 .envios-servico--ativo { background: #e3f0fc; }
 .envios-servico--pausado { background: #fff2db; }
 .envios-servico--ok { background: #edf8f0; }
-.envios-servico--agua { background: #e3f0fc; }
-.envios-servico--gas { background: #fff2db; }
+.envios-servico--agua { background: #e3f0fc; --envios-servico-cor: #1556a6; }
+.envios-servico--gas { background: #fff2db; --envios-servico-cor: #925500; }
+.envios-servico--energia { background: #f0e8ff; --envios-servico-cor: #6339a0; }
+
+.envios-servico-nome {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.envios-servico-icone {
+  flex: none;
+  color: var(--envios-servico-cor, currentColor);
+}
 
 .envios-servico-linha {
   display: flex;
