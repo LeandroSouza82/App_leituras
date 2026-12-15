@@ -20,6 +20,18 @@ async function paginar(consulta) {
   }
 }
 
+export async function listarPermissoesCadastroEquipe() {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc('equipe_permissoes_cadastro');
+  if (error?.code === 'PGRST202') return [];
+  if (error) throw error;
+  return Array.isArray(data) ? data : [];
+}
+
+export const definirPermissaoCadastroEquipe = (conviteId, permitido) => dados(supabase.rpc('equipe_permitir_cadastro', {
+  p_convite: conviteId, p_permitido: permitido,
+}));
+
 export const listarConvitesEquipe = () => dados(supabase.rpc('equipe_listar_convites'));
 export const listarAutoresEquipe = () => dados(supabase.rpc('equipe_listar_autores'));
 export const revogarConviteEquipe = (id) => dados(supabase.rpc('equipe_revogar_acesso', { p_convite_id: id }));
@@ -82,12 +94,18 @@ export async function buscarLeiturasEquipe(condominioId, autorId, mes) {
   const [ano, mesNum] = mes.split('-').map(Number);
   const inicio = new Date(Date.UTC(ano, mesNum - 1, 1, 3)).toISOString();
   const fim = new Date(Date.UTC(ano, mesNum, 1, 3)).toISOString();
-  const [leituras, unidades] = await Promise.all([
+  const [leituras, unidades, historicas] = await Promise.all([
     paginar(() => supabase.from('leituras_detalhes')
       .select('id, unidade_id, servico, leitura_atual, foto_url, data_leitura')
       .eq('condominio_id', condominioId).eq('leiturista_id', autorId)
       .gte('data_leitura', inicio).lt('data_leitura', fim).order('unidade_id').order('servico').order('id')),
     consultarUnidades(condominioId),
+    paginar(() => supabase.rpc('equipe_leituras_ucondo_historicas', {
+      p_condominio: condominioId, p_autor: autorId, p_mes: mes,
+    }).order('unidade_id').order('servico').order('id')).catch(erro => {
+      if (erro.code === 'PGRST202') return [];
+      throw erro;
+    }),
   ]);
   const dispensas = new Set();
   for (const unidade of unidades) {
@@ -97,11 +115,13 @@ export async function buscarLeiturasEquipe(condominioId, autorId, mes) {
       }
     }
   }
-  return leituras.map(leitura => ({
+  const atuais = leituras.map(leitura => ({
     ...leitura,
     dispensada: !leitura.foto_url
       && dispensas.has(String(leitura.servico).toUpperCase() + ':' + String(leitura.unidade_id).trim()),
   }));
+  const idsAtuais = new Set(atuais.map(leitura => leitura.id));
+  return [...atuais, ...historicas.filter(leitura => !idsAtuais.has(leitura.id))];
 }
 
 export async function abrirFotoEquipe(referencia) {
