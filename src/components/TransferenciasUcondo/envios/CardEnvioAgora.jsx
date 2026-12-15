@@ -1,11 +1,10 @@
 // Card de um envio em andamento (ou pausado) na aba "Agora".
-import { AlertTriangle, Bot, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { sinalRoboRecente } from '../../../services/ucondoTransferModel';
+import { AlertTriangle, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
+import AtividadeRobo from './AtividadeRobo';
 import LinhaEtapa from './LinhaEtapa';
 import DiagnosticoEnvio from './DiagnosticoEnvio';
 import {
-  explicacaoFalha, fotosEsperadas, leiturasEsperadas, rotuloMes, rotuloServicos, tempoRelativo, tituloEtapa,
+  explicacaoFalha, fotosEsperadas, leiturasEsperadas, rotuloMes, rotuloServicos, tituloEtapa,
 } from '../../../utils/enviosUcondoApresentacao';
 
 const contagem = (feito, total) => `${feito} de ${total}`;
@@ -34,7 +33,7 @@ function ProgressoPorServico({ servicos, aguardar }) {
   return (
     <ul className="envios-servicos" aria-label="Progresso por serviço">
       {servicos.map(s => (
-        <li key={s.servico} className={`envios-servico envios-servico--${s.tom}`}>
+        <li key={s.servico} className={`envios-servico envios-servico--${s.tom} ${s.servico === 'AGUA' ? 'envios-servico--agua' : s.servico === 'GAS' ? 'envios-servico--gas' : ''}`}>
           <div className="envios-servico-linha">
             <strong>{rotuloServicos([s.servico])}</strong>
             <span className="envios-servico-estado">{s.estado}</span>
@@ -53,31 +52,6 @@ function ProgressoPorServico({ servicos, aguardar }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-function SinalRobo({ atividade, servico }) {
-  const [agora, setAgora] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setAgora(Date.now()), 5000);
-    return () => clearInterval(timer);
-  }, []);
-  const quando = tempoRelativo(atividade.sinalEm, agora);
-  const semSinal = !sinalRoboRecente(atividade.sinalEm, agora);
-  const trabalhando = !semSinal && !atividade.aguardaDecisao;
-  const titulo = semSinal ? 'Sem atualização do robô'
-    : atividade.aguardaDecisao ? 'Robô aguardando conferência' : 'Robô trabalhando';
-  return (
-    <div className={`envios-sinal ${semSinal ? 'sem-sinal' : ''} ${trabalhando ? 'trabalhando' : ''}`}>
-      <span className="envios-sinal-robo" aria-hidden="true"><Bot size={24} /></span>
-      <div>
-        <strong role="status">{titulo}{servico && ` · ${rotuloServicos([servico])}`}</strong>
-        {atividade.unidade && (
-          <p>{semSinal ? 'Última unidade registrada' : atividade.etapa} · Unidade {atividade.unidade}</p>
-        )}
-        {quando && <p>Última atualização {quando}</p>}
-      </div>
-    </div>
   );
 }
 
@@ -122,9 +96,7 @@ export default function CardEnvioAgora({
 
       {porServico && <ProgressoPorServico servicos={card.progressoPorServico} aguardar={card.loteEmAndamento} />}
 
-      {card.remoto && !card.completo && card.atividadeRobo && (
-        <SinalRobo atividade={card.atividadeRobo} servico={card.servicoAtual} />
-      )}
+      <AtividadeRobo card={card} />
 
       {sugestao}
 

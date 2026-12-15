@@ -131,6 +131,7 @@ export default function TransferenciasUcondo({ userId }) {
     condominioId: p.condominio_id,
     servicos: p.servicos || [],
     ...progresso,
+    servidorOnline: lote?.destino_execucao === 'aws' && ['ocupado', 'disponivel'].includes(remotos.servidor?.estado),
     destinoExecucao: lote?.destino_execucao || (p.status === 'aguardando' ? 'aws' : null),
     // A tentativa corrigida confirma seu próprio manifesto e mantém a falha anterior auditável.
     completo: progresso.completo && !resolvidaPor,
