@@ -151,6 +151,43 @@
 .envios-etapa--neutro { color: #62748a; }
 .envios-etapa--neutro .envios-etapa-valor { font-weight: 500; }
 
+.envios-servicos {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.envios-servico {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #16324f;
+  font-size: 14px;
+}
+
+.envios-servico--ativo { background: #e3f0fc; }
+.envios-servico--pausado { background: #fff2db; }
+.envios-servico--ok { background: #edf8f0; }
+
+.envios-servico-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.envios-servico-linha strong { font-weight: 700; }
+.envios-servico-estado { font-weight: 600; }
+.envios-servico--ativo .envios-servico-estado { color: #1556a6; }
+.envios-servico--pausado .envios-servico-estado { color: #8a4507; }
+.envios-servico--ok .envios-servico-estado { color: #17643a; }
+.envios-servico p { margin: 0; }
+
 .envios-pausa {
   margin-top: 10px;
   padding: 10px 12px;

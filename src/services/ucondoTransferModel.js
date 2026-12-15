@@ -107,6 +107,33 @@ export const progressoTransferencia = (pedido, trabalhos, lote, agora = Date.now
   const ativo = selecionados.find(t => t.status === 'em_andamento');
   const aguardaDecisao = ativo && /aguardando[^.]*decis[aã]o|aguardando[^.]*substitui|aguardando[^.]*captcha|aguardando[^.]*verifica[cç][aã]o humana/i.test(ativo.resultado_mensagem || '');
   const semSinal = ativo && (!ativo.heartbeat_at || agora - new Date(ativo.heartbeat_at).getTime() > 90000);
+  const progressoPorServico = (pedido.servicos || []).map(servico => {
+    const trabalho = selecionados.find(t => t.servico === servico);
+    const evidencia = etapasComEvidencias.find(e => e.servico === servico);
+    let estado = 'Aguardando';
+    let tom = 'neutro';
+    if (evidencia?.completo) {
+      estado = 'Concluído';
+      tom = 'ok';
+    } else if (['erro', 'cancelada', 'concluida_com_pendencias'].includes(trabalho?.status)) {
+      estado = 'Pausado';
+      tom = 'pausado';
+    } else if (trabalho === ativo && ativo) {
+      if (aguardaDecisao) estado = 'Aguardando conferência';
+      else if (semSinal) estado = 'Sem atualização do robô';
+      else {
+        estado = evidencia?.leituras > 0 ? 'Enviando fotos' : 'Lançando leituras';
+        tom = 'ativo';
+      }
+    } else if (trabalho?.status === 'concluida') {
+      estado = 'Aguardando confirmação';
+    }
+    return {
+      servico, estado, tom, fotos: evidencia?.fotos ?? null,
+      totalFotos: evidencia?.total == null ? null : Math.max(0, evidencia.total - evidencia.semFoto),
+    };
+  });
+  const loteEmAndamento = Boolean(ativo) || ['pendente', 'em_andamento'].includes(lote?.status);
   let etapa = completo ? 'Concluído no uCondo' : exigeConferencia ? 'Conferência necessária' : falhou ? 'Precisa de atenção'
     : pedido.status === 'aguardando' ? 'Na fila do servidor'
     : aguardaDecisao ? 'Aguardando conferência no AutoFast'
@@ -117,7 +144,7 @@ export const progressoTransferencia = (pedido, trabalhos, lote, agora = Date.now
   const percentual = completo ? 100 : esperados ? Math.min(99, Math.floor((leituras + foraGrade + fotos + semFoto) * 100 / (2 * esperados))) : 0;
   return { etapa, percentual, leituras, fotos, semFoto, foraGrade, servicosPendentes, total: esperados, completo, falhou,
     tentativaResolvida, bloqueiaRetomada, exigeConferencia,
-    ativo: Boolean(ativo), servicoAtual: ativo?.servico, periodoLancamento: ativo?.periodo || selecionados[0]?.periodo,
+    progressoPorServico, loteEmAndamento, ativo: Boolean(ativo), servicoAtual: ativo?.servico, periodoLancamento: ativo?.periodo || selecionados[0]?.periodo,
     unidadeAtual: ativo?.resultado_mensagem?.match(/Fotos: (?:conferindo se a foto da unidade (.{1,80}?) ficou salva|foto da unidade (.{1,80}?) confirmada) no uCondo\./i)?.slice(1).find(Boolean),
     iniciadoEm: selecionados.map(t => t.iniciado_em).filter(Boolean).sort()[0],
     finalizadoEm: selecionados.map(t => t.finalizado_em).filter(Boolean).sort().at(-1),

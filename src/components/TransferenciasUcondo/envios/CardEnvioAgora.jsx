@@ -27,6 +27,33 @@ function EtapasRemotas({ card }) {
   );
 }
 
+function ProgressoPorServico({ servicos, aguardar }) {
+  const ativo = servicos.find(s => s.tom === 'ativo');
+  return (
+    <ul className="envios-servicos" aria-label="Progresso por serviço">
+      {servicos.map(s => (
+        <li key={s.servico} className={`envios-servico envios-servico--${s.tom}`}>
+          <div className="envios-servico-linha">
+            <strong>{rotuloServicos([s.servico])}</strong>
+            <span className="envios-servico-estado">{s.estado}</span>
+          </div>
+          {s.fotos !== null && s.totalFotos !== null && (
+            <div className="envios-servico-linha">
+              <span>Fotos confirmadas</span>
+              <strong>{contagem(s.fotos, s.totalFotos)}</strong>
+            </div>
+          )}
+          {aguardar && s.tom === 'pausado' && (
+            <p>{ativo
+              ? `Aguarde o envio de ${rotuloServicos([ativo.servico])} terminar para retomar ${rotuloServicos([s.servico])}.`
+              : 'Aguarde o envio em andamento terminar para retomar.'}</p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function SinalRobo({ card, agora }) {
   if (!card.remoto || !card.atualizadoEm || card.completo || card.falhou) return null;
   const quando = tempoRelativo(card.atualizadoEm, agora);
@@ -42,8 +69,12 @@ function SinalRobo({ card, agora }) {
 export default function CardEnvioAgora({
   card, agora, ocupado, retomando, onRetomar, onConferir, sugestao,
 }) {
-  const pausado = card.falhou && !card.completo;
-  const podeAgir = (card.falhou || card.podeContinuar) && !card.completo && !card.bloqueiaRetomada && !card.sugestaoMes;
+  const porServico = card.remoto && card.progressoPorServico?.length > 1;
+  const falhou = card.falhou && !card.completo;
+  const pausado = falhou && !(porServico && card.loteEmAndamento);
+  const titulo = porServico ? 'Progresso geral' : tituloEtapa(card);
+  const podeAgir = (card.falhou || card.podeContinuar) && !card.completo
+    && !card.bloqueiaRetomada && !card.sugestaoMes && !card.loteEmAndamento;
 
   return (
     <article className={`envios-card ${pausado ? 'pausado' : ''}`}>
@@ -51,19 +82,19 @@ export default function CardEnvioAgora({
         <strong className="envios-card-nome">{card.nome}</strong>
         <span className="envios-chip">{rotuloMes(card.periodoLancamento || card.periodo)}</span>
       </header>
-      <p className="envios-card-autor">{[rotuloServicos(card.servicoAtual ? [card.servicoAtual] : card.servicos),
+      <p className="envios-card-autor">{[rotuloServicos(!porServico && card.servicoAtual ? [card.servicoAtual] : card.servicos),
         card.iniciadoEm && 'Início ' + new Date(card.iniciadoEm).toLocaleTimeString('pt-BR')].filter(Boolean).join(' · ')}</p>
       {card.enviadoPor && <p className="envios-card-autor">Enviado por {card.enviadoPor}</p>}
 
       <div className="envios-card-status">
         <span className="envios-card-titulo">
           {pausado && <AlertTriangle size={18} aria-hidden="true" />}
-          {tituloEtapa(card)}
+          {titulo}
         </span>
         <span className="envios-card-percentual">{card.percentual}%</span>
       </div>
       <div className="envios-barra" role="progressbar" aria-valuemin={0} aria-valuemax={100}
-        aria-valuenow={card.percentual} aria-label={`${card.nome}: ${tituloEtapa(card)}`}>
+        aria-valuenow={card.percentual} aria-label={`${card.nome}: ${titulo}`}>
         <div className="envios-barra-preenchida" style={{ width: `${card.percentual}%` }} />
       </div>
 
@@ -74,11 +105,13 @@ export default function CardEnvioAgora({
         </div>
       )}
 
+      {porServico && <ProgressoPorServico servicos={card.progressoPorServico} aguardar={card.loteEmAndamento} />}
+
       {card.unidadeAtual && <p className="envios-nota">Unidade {card.unidadeAtual}</p>}
 
       {sugestao}
 
-      {pausado && !card.sugestaoMes && (
+      {falhou && !card.sugestaoMes && (
         card.diagnostico ? <DiagnosticoEnvio diagnostico={card.diagnostico} /> :
           <div className="envios-pausa"><p>{explicacaoFalha(card)}</p></div>
       )}

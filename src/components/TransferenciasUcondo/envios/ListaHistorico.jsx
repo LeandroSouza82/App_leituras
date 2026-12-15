@@ -15,7 +15,7 @@ const FILTROS = [
 
 function DetalheEnvio({ card, agora, ocupado, retomando, onRetomar, onConferir }) {
   const falha = !card.completo && card.falhou;
-  const podeContinuar = falha && !card.bloqueiaRetomada && !card.sugestaoMes;
+  const podeContinuar = falha && !card.bloqueiaRetomada && !card.sugestaoMes && !card.loteEmAndamento;
   return (
     <div className="envios-hist-detalhe">
       <p>{rotuloServicos(card.servicos)}</p>
