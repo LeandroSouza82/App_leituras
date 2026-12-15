@@ -3,15 +3,16 @@ import { createRoot } from 'react-dom/client';
 import { ArrowDownToLine, Copy, Smartphone } from 'lucide-react';
 import logo from './assets/icon.png';
 import { abrirConviteAndroid, lerTokenConvite, linkConvite, URL_CONVITE, urlApkConvite } from './services/conviteEquipe';
-import { buscarConfigVersaoPublica } from './services/versaoAppService';
+import { buscarConfigVersaoPublica, buscarUltimaReleaseGithub, versaoMaisNova } from './services/versaoAppService';
 import './convite.css';
 
-// O link e a versão vêm da tabela app_versao do Supabase (atualizada a cada versão publicada).
-// Se ela não responder, vale a URL do build e, por último, o APK oficial fixo.
-const APK_PADRAO = { nome: '1.2.20', url: 'https://github.com/LeandroSouza82/App_leituras/releases/download/v1.2.20/Fast-Leituras-1.2.20.apk' };
+// O link oferece sempre o APK mais novo entre a última release do GitHub e a tabela app_versao
+// do Supabase. Se nenhuma responder, vale a URL do build e, por último, o APK oficial fixo.
+const APK_PADRAO = { nome: '1.2.39', url: 'https://github.com/LeandroSouza82/App_leituras/releases/download/v1.2.39/Fast-Leituras-1.2.39.apk' };
 const apkDoBuild = urlApkConvite(import.meta.env);
 const versaoPadrao = apkDoBuild ? { nome: null, url: apkDoBuild } : APK_PADRAO;
-const consultaVersao = buscarConfigVersaoPublica(import.meta.env);
+const consultaVersao = Promise.all([buscarUltimaReleaseGithub(), buscarConfigVersaoPublica(import.meta.env)])
+  .then(([github, supabase]) => versaoMaisNova(github, supabase && { nome: supabase.nome, url: supabase.url }, APK_PADRAO));
 const root = createRoot(document.getElementById('root'));
 
 // Tempo para o Android trocar para o app. Se a página continuar visível, o app não abriu.

@@ -70,3 +70,47 @@ export async function buscarConfigVersaoPublica(env, fetcher = globalThis.fetch)
     return null;
   }
 }
+
+// Última release publicada no GitHub (API pública, sem chave). Usada pela página do convite
+// para oferecer sempre o APK mais novo, mesmo se a linha do Supabase ficar desatualizada.
+export const URL_ULTIMA_RELEASE = 'https://api.github.com/repos/LeandroSouza82/App_leituras/releases/latest';
+const PREFIXO_DOWNLOAD = 'https://github.com/LeandroSouza82/App_leituras/releases/download/';
+
+export function normalizarReleaseGithub(release) {
+  if (!release || release.draft || release.prerelease) return null;
+  const nome = String(release.tag_name || '').trim().replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+$/.test(nome)) return null;
+  const apk = (Array.isArray(release.assets) ? release.assets : [])
+    .find(asset => /\.apk$/i.test(String(asset?.name || ''))
+      && String(asset?.browser_download_url || '').startsWith(PREFIXO_DOWNLOAD));
+  const url = urlApkOficial(apk?.browser_download_url);
+  return url ? { nome, url } : null;
+}
+
+export async function buscarUltimaReleaseGithub(fetcher = globalThis.fetch) {
+  if (typeof fetcher !== 'function') return null;
+  try {
+    const resposta = await fetcher(URL_ULTIMA_RELEASE, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!resposta.ok) return null;
+    return normalizarReleaseGithub(await resposta.json());
+  } catch {
+    return null;
+  }
+}
+
+// Compara "1.2.39" com "1.2.34" número a número. Positivo quando a primeira é mais nova.
+export function compararVersoes(a, b) {
+  const pa = String(a || '').split('.').map(Number);
+  const pb = String(b || '').split('.').map(Number);
+  for (let i = 0; i < 3; i += 1) {
+    const diferenca = (pa[i] || 0) - (pb[i] || 0);
+    if (diferenca) return diferenca;
+  }
+  return 0;
+}
+
+// Entre as fontes que responderam ({ nome, url }), fica a de versão mais alta.
+export function versaoMaisNova(...opcoes) {
+  return opcoes.filter(opcao => opcao?.url && /^\d+\.\d+\.\d+$/.test(String(opcao.nome || '')))
+    .reduce((melhor, opcao) => (!melhor || compararVersoes(opcao.nome, melhor.nome) > 0 ? opcao : melhor), null);
+}
