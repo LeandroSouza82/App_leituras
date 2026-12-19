@@ -8,7 +8,8 @@ import { interpretarErroUcondo } from '../src/services/ucondoErrorInterpreter.js
 const rotulos = codigo => acoesDaPendencia(codigo).map(a => a.rotulo);
 
 test('cada pendência mostra só os botões que o banco aceita', () => {
-  assert.deepEqual(rotulos('LEITURA_EXISTENTE_DIVERGENTE'), ['Substituir no uCondo', 'Manter conciliado', 'Pular unidade']);
+  assert.deepEqual(rotulos('LEITURA_EXISTENTE_DIVERGENTE'), ['Manter conciliado', 'Pular unidade']);
+  assert.deepEqual(rotulos('FOTO_EXISTENTE'), ['Substituir no uCondo', 'Manter conciliado', 'Pular unidade']);
   assert.deepEqual(rotulos('ARQUIVO_AUSENTE'), ['Reenviar foto', 'Pular unidade']);
   assert.deepEqual(rotulos('SESSAO_EXPIRADA'), ['Reautenticar sessão']);
   assert.deepEqual(rotulos('CODIGO_NOVO'), []);

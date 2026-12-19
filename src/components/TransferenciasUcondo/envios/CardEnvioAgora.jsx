@@ -84,7 +84,10 @@ export default function CardEnvioAgora({
           <div className="envios-pausa"><p>{explicacaoFalha(card)}</p></div>
       )}
 
-      {pausado && card.remoto && <PendenciasUnidade trabalhosIds={card.trabalhosIds} />}
+      {pausado && card.remoto && (
+        <PendenciasUnidade trabalhosIds={card.trabalhosIds}
+          onTodasDecididas={podeAgir && !ocupado ? () => onRetomar(card) : undefined} />
+      )}
 
       {card.exigeConferencia && (
         <button type="button" className="envios-btn envios-btn--secundario" onClick={onConferir}>

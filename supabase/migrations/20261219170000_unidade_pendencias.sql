@@ -30,6 +30,7 @@ create table if not exists public.unidade_pendencias (
   mensagem text null,
   leitura_app numeric null,
   leitura_ucondo numeric null,
+  clique_executado boolean not null default false,
   foto_comprimida_path text null,
   foto_expira_em timestamptz null,
   status text not null default 'aberta' check (status in ('aberta', 'decidida', 'consumida', 'cancelada')),
@@ -51,6 +52,7 @@ create table if not exists public.unidade_pendencias (
 
 alter table public.unidade_pendencias add column if not exists foto_expira_em timestamptz null;
 alter table public.unidade_pendencias add column if not exists consumido_em timestamptz null;
+alter table public.unidade_pendencias add column if not exists clique_executado boolean not null default false;
 
 -- Uma pendência viva por trabalho + unidade + motivo (o robô não duplica ao repetir).
 create unique index if not exists unidade_pendencias_viva_unica
@@ -117,7 +119,8 @@ begin
   end if;
 
   permitidas := case p.codigo
-    when 'LEITURA_EXISTENTE_DIVERGENTE' then array['substituir', 'manter', 'pular']
+    -- Trocar uma leitura já lançada exige importação complementar: fica para um passo próprio.
+    when 'LEITURA_EXISTENTE_DIVERGENTE' then array['manter', 'pular']
     when 'FOTO_EXISTENTE' then array['substituir', 'manter', 'pular']
     when 'ARQUIVO_AUSENTE' then array['reenviar_foto', 'pular']
     when 'JANELA_NAO_ABRIU' then array['reenviar_foto', 'pular']

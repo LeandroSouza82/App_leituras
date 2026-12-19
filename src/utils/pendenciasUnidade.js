@@ -10,7 +10,7 @@ export const ACOES = {
 };
 
 const ACOES_POR_CODIGO = {
-  LEITURA_EXISTENTE_DIVERGENTE: ['substituir', 'manter', 'pular'],
+  LEITURA_EXISTENTE_DIVERGENTE: ['manter', 'pular'],
   FOTO_EXISTENTE: ['substituir', 'manter', 'pular'],
   ARQUIVO_AUSENTE: ['reenviar_foto', 'pular'],
   JANELA_NAO_ABRIU: ['reenviar_foto', 'pular'],

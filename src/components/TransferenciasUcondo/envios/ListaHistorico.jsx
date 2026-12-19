@@ -33,7 +33,10 @@ function DetalheEnvio({ card, agora, ocupado, retomando, onRetomar, onConferir }
       {card.unidadeCorrigida && <p>Unidade corrigida no envio posterior {card.unidadeCorrigida}</p>}
       {card.diagnostico ? <DiagnosticoEnvio diagnostico={card.diagnostico} resolvidaPor={card.resolvidaPor} />
         : falha && !card.resolvidaPor && <p className="envios-hist-explicacao">{explicacaoFalha(card)}</p>}
-      {falha && !card.resolvidaPor && card.remoto && <PendenciasUnidade trabalhosIds={card.trabalhosIds} />}
+      {falha && !card.resolvidaPor && card.remoto && (
+        <PendenciasUnidade trabalhosIds={card.trabalhosIds}
+          onTodasDecididas={podeContinuar && !ocupado ? () => onRetomar(card) : undefined} />
+      )}
       {card.exigeConferencia && (
         <button type="button" className="envios-btn envios-btn--secundario" onClick={onConferir}>
           Conferir no AutoFast

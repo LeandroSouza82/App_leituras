@@ -8,7 +8,7 @@ import {
 } from '../../../utils/pendenciasUnidade';
 import './PendenciasUnidade.css';
 
-export default function PendenciasUnidade({ trabalhosIds }) {
+export default function PendenciasUnidade({ trabalhosIds, onTodasDecididas }) {
   const [lista, setLista] = useState([]);
   const [enviando, setEnviando] = useState(null);
   const [aviso, setAviso] = useState('');
@@ -30,8 +30,11 @@ export default function PendenciasUnidade({ trabalhosIds }) {
     setAviso('');
     try {
       const resposta = await decidirPendencia(pendencia.id, acao, id);
-      setLista(atual => atual.map(p => (p.id === pendencia.id
-        ? { ...p, status: resposta?.status || 'decidida', decisao: resposta?.decisao || acao } : p)));
+      const nova = lista.map(p => (p.id === pendencia.id
+        ? { ...p, status: resposta?.status || 'decidida', decisao: resposta?.decisao || acao } : p));
+      setLista(nova);
+      // Decidiu a última: o robô já pode continuar (mesma ação do botão "Continuar envio").
+      if (onTodasDecididas && !nova.some(p => p.status === 'aberta')) onTodasDecididas();
     } catch (e) {
       setAviso(e.message);
       carregar();
