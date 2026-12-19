@@ -1,6 +1,7 @@
 // Aba "Histórico": tudo que já foi lançado e as falhas, por mês, com filtro.
 import { useState } from 'react';
 import DiagnosticoEnvio from './DiagnosticoEnvio';
+import PendenciasUnidade from './PendenciasUnidade';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, History, Play } from 'lucide-react';
 import {
   agruparPorMes, contarHistorico, explicacaoFalha, fotosEsperadas, leiturasEsperadas,
@@ -32,6 +33,7 @@ function DetalheEnvio({ card, agora, ocupado, retomando, onRetomar, onConferir }
       {card.unidadeCorrigida && <p>Unidade corrigida no envio posterior {card.unidadeCorrigida}</p>}
       {card.diagnostico ? <DiagnosticoEnvio diagnostico={card.diagnostico} resolvidaPor={card.resolvidaPor} />
         : falha && !card.resolvidaPor && <p className="envios-hist-explicacao">{explicacaoFalha(card)}</p>}
+      {falha && !card.resolvidaPor && card.remoto && <PendenciasUnidade trabalhosIds={card.trabalhosIds} />}
       {card.exigeConferencia && (
         <button type="button" className="envios-btn envios-btn--secundario" onClick={onConferir}>
           Conferir no AutoFast

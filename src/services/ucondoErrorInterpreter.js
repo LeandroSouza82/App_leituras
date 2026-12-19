@@ -1,5 +1,8 @@
 // Only a row map emitted for the exact export and report numbering can identify a unit.
 const categorias = [
+  // Códigos estruturados do robô vêm antes do texto livre (ex.: "tempo esgotado" dentro da mensagem).
+  ['SESSAO_EXPIRADA', /\bSESSAO_EXPIRADA\b/, 'O login no uCondo não passou e o envio parou.', 'Reautentique a sessão do uCondo e depois continue o envio.'],
+  ['SUBSTITUICAO_AGUARDANDO', /substitui[cç][aã]o.{0,40}aguardando decis[aã]o/i, 'A troca de leituras está aguardando decisão.', 'Nada foi sobrescrito no uCondo. Decida no aplicativo se quer substituir ou manter.'],
   ['LEITURA_MENOR', /leitura (?:atual )?(?:é |e )?menor .*anterior/i, 'A leitura atual é menor que a anterior.', 'Confira a foto do medidor e a leitura anterior no uCondo.'],
   ['UNIDADE_NAO_LOCALIZADA', /unidade.*(?:não encontrad|não localizad|inexistente)/i, 'O uCondo não encontrou a unidade.', 'Confira bloco e apartamento no cadastro do uCondo.'],
   ['CONDOMINIO_NAO_LOCALIZADO', /condom[ií]nio.*(?:não encontrad|não localizad|inexistente)/i, 'O uCondo não encontrou o condomínio.', 'Confira o cadastro e o nome oficial.'],
