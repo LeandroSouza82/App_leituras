@@ -41,9 +41,12 @@ function SinalRobo({ card, agora }) {
 
 export default function CardEnvioAgora({
   card, agora, ocupado, retomando, onRetomar, onConferir, sugestao,
+  substituicaoEmResposta, onResponderSubstituicao,
 }) {
   const pausado = card.falhou && !card.completo;
-  const podeAgir = (card.falhou || card.podeContinuar) && !card.completo && !card.bloqueiaRetomada && !card.sugestaoMes;
+  const pedido = card.substituicao;
+  const aguardandoResposta = Boolean(substituicaoEmResposta);
+  const podeAgir = !pedido && (card.falhou || card.podeContinuar) && !card.completo && !card.bloqueiaRetomada && !card.sugestaoMes;
 
   return (
     <article className={`envios-card ${pausado ? 'pausado' : ''}`}>
@@ -58,7 +61,7 @@ export default function CardEnvioAgora({
       <div className="envios-card-status">
         <span className="envios-card-titulo">
           {pausado && <AlertTriangle size={18} aria-hidden="true" />}
-          {tituloEtapa(card)}
+          {pedido ? 'Aguardando sua autorização' : tituloEtapa(card)}
         </span>
         <span className="envios-card-percentual">{card.percentual}%</span>
       </div>
@@ -76,14 +79,29 @@ export default function CardEnvioAgora({
 
       {card.unidadeAtual && <p className="envios-nota">Unidade {card.unidadeAtual}</p>}
 
+      {pedido && (
+        <section className="envios-pausa" aria-label="Autorização de substituição">
+          <p>O uCondo já tem leituras de {rotuloServicos([pedido.servico]).toLowerCase()} para
+            {' '}{rotuloMes(pedido.periodo)}. A planilha vai substituir os lançamentos de
+            {' '}{pedido.quantidade_leituras} unidades deste condomínio.</p>
+          <p>Responda até {new Date(pedido.expira_em).toLocaleTimeString('pt-BR', {
+            hour: '2-digit', minute: '2-digit', second: '2-digit',
+          })}.</p>
+          <button type="button" className="envios-btn envios-btn--principal" disabled={aguardandoResposta}
+            onClick={() => onResponderSubstituicao(pedido, true)}>Aceitar e enviar planilha</button>
+          <button type="button" className="envios-btn envios-btn--secundario" disabled={aguardandoResposta}
+            onClick={() => onResponderSubstituicao(pedido, false)}>Manter lançamentos atuais</button>
+        </section>
+      )}
+
       {sugestao}
 
-      {pausado && !card.sugestaoMes && (
+      {pausado && !pedido && !card.sugestaoMes && (
         card.diagnostico ? <DiagnosticoEnvio diagnostico={card.diagnostico} /> :
           <div className="envios-pausa"><p>{explicacaoFalha(card)}</p></div>
       )}
 
-      {card.exigeConferencia && (
+      {card.exigeConferencia && !pedido && (
         <button type="button" className="envios-btn envios-btn--secundario" onClick={onConferir}>
           Conferir no AutoFast
         </button>

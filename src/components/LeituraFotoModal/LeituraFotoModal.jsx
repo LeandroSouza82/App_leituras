@@ -360,7 +360,9 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
 
           const servicoMsg = resultado.servico ? ` (${resultado.servico})` : '';
           const leiturasMsg = resultado.totalLeituras ? ` com ${resultado.totalLeituras} leituras anteriores importadas` : '';
-          exibirToastSucesso(`Planilha importada${servicoMsg}${leiturasMsg}!`);
+          exibirToastSucesso(resultado.totalZeradas
+            ? `Leitura anterior de gás definida como 0,0000 em ${resultado.totalZeradas} unidades.`
+            : `Planilha importada${servicoMsg}${leiturasMsg}!`);
         }
       }
     } catch (err) {
@@ -1899,8 +1901,9 @@ const LeituraFotoModal = ({ isOpen, onClose, leitura }) => {
       <ModalGerenciarUnidades
         isOpen={isManageModalOpen}
         onClose={() => setIsManageModalOpen(false)}
-        condominioId={leitura.id}
+        condominioId={leitura.id || leitura.condominio_id}
         condominioNome={leitura.nome}
+        unidadesAtuais={unidadesCarregadas}
         onUnidadesAtualizadas={(novas) => setUnidadesAtualizadas(novas)}
       />
 

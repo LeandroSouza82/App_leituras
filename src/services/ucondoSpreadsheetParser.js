@@ -74,9 +74,9 @@ export const extrairUnidadesELeituras = (fileDataOuWorkbook, lerWorkbookFn) => {
  * @param {Function} [lerWorkbookFn]
  * @returns {{ pares: Array<{ unidade: string, leituraAnterior: number|null }>, metadados: { nome: string, tipoMedicao: string, servico: 'AGUA'|'GAS'|'ENERGIA'|null } }}
  */
-export const analisarPlanilhaCompleta = (fileDataOuWorkbook, lerWorkbookFn) => {
+export const analisarPlanilhaCompleta = (fileDataOuWorkbook, lerWorkbookFn, opcoesLeitura) => {
   const rawData = obterRawDataDeWorkbook(fileDataOuWorkbook, lerWorkbookFn);
-  const pares = extrairUnidadesELeiturasFromRaw(rawData);
+  const pares = extrairUnidadesELeiturasFromRaw(rawData, opcoesLeitura);
   const metadados = extrairMetadadosPlanilha(rawData, '');
 
   return { pares, metadados };

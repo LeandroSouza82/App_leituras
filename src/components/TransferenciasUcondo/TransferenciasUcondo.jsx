@@ -12,6 +12,7 @@ import { diagnosticarErrosUcondo } from '../../services/ucondoErrorInterpreter';
 import { mapaDePessoas, nomeDeQuemEnviou } from '../../utils/autoriaEquipe';
 import { continuarEnvioUcondo, retomarEnvioUcondo } from '../../services/ucondoResumeService';
 import { responderSugestaoMes } from '../../services/ucondoMesService';
+import { responderSubstituicaoUcondo } from '../../services/ucondoTransferService';
 import SugestaoMesUcondo from '../SugestaoMesUcondo/SugestaoMesUcondo';
 import {
   getDefaultPosition,
@@ -55,6 +56,7 @@ export default function TransferenciasUcondo({ userId }) {
   const [filtroHistorico, setFiltroHistorico] = useState('todos');
   const [retomandoId, setRetomandoId] = useState(null);
   const [feedbackRetomada, setFeedbackRetomada] = useState(null);
+  const [substituicaoEmResposta, setSubstituicaoEmResposta] = useState(null);
   const [avisoConcluido, setAvisoConcluido] = useState(null);
 
   // Estados da interface flutuante
@@ -144,6 +146,8 @@ export default function TransferenciasUcondo({ userId }) {
     autoresColeta: [...new Set((historico?.autores_coleta || []).map(nomeAutor))],
     responsavelConclusao: historico?.concluido_por ? nomeAutor(historico.concluido_por) : null,
     sugestaoMes: (remotos.sugestoesMes || []).find(s => s.transferencia_id === p.id) || null,
+    substituicao: remotos.substituicoes?.find(s => s.transferencia_id === p.id
+      && Date.parse(s.expira_em) > Date.now()) || null,
     erroPedido: diagnostico?.atual.original,
     enviadoPor: nomeDeQuemEnviou(p, userId, nomesEquipe) || 'você',
     remoto: true,
@@ -178,13 +182,32 @@ export default function TransferenciasUcondo({ userId }) {
   const abas = classificarEnvios(emAberto.concat(historico));
   // Pílula e menu lateral: só o que está nas abas Agora e Na fila (falha antiga fica no histórico).
   const ativos = emAberto.filter(card => abas.agora.includes(card) || abas.fila.includes(card));
+  const temSubstituicao = ativos.some(card => card.substituicao);
+  const responderSubstituicao = async (pedido, aceitar) => {
+    if (substituicaoEmResposta) return;
+    setSubstituicaoEmResposta(pedido.trabalho_id);
+    setFeedbackRetomada(null);
+    try {
+      await responderSubstituicaoUcondo(userId, pedido, aceitar);
+      setFeedbackRetomada({
+        tipo: 'sucesso',
+        texto: aceitar ? 'Substituição autorizada. O robô vai confirmar as leituras e enviar as fotos.'
+          : 'Substituição recusada. Os lançamentos existentes foram preservados.',
+      });
+    } catch (e) {
+      setFeedbackRetomada({ tipo: 'erro', texto: e.message || 'Não foi possível registrar a resposta.' });
+    } finally {
+      await acoes.current.atualizar?.();
+      setSubstituicaoEmResposta(null);
+    }
+  };
 
   const temErroGeral = Boolean(erro) || ativos.some(a => a.falhou);
   todosRef.current = todos;
 
   // Notifica ouvintes globais (SideMenu) e avalia persistência da dispensa
   useEffect(() => {
-    setUcondoStatus({ ativosCount: ativos.length, temErro: temErroGeral });
+    setUcondoStatus({ ativosCount: ativos.length, temErro: temErroGeral || temSubstituicao });
 
     let assinaturaSalva = null;
     try {
@@ -602,7 +625,7 @@ export default function TransferenciasUcondo({ userId }) {
   }, [modalAberto, fecharModal]);
 
   // Se não há transferências nem pílula visível e o modal não está aberto, nada é renderizado
-  const exibirPilula = todos.length > 0 && !dispensada;
+  const exibirPilula = temSubstituicao || (todos.length > 0 && !dispensada);
 
   // Os envios chegam depois da montagem inicial: posiciona também a pílula
   // quando ela aparece após o polling ou volta a ser exibida.
@@ -629,7 +652,12 @@ export default function TransferenciasUcondo({ userId }) {
   let PillIcon = Cloud;
   let pillClasse = 'ucondo-pill';
 
-  if (temErroGeral) {
+  if (temSubstituicao) {
+    pillClasse += ' ucondo-pill-alerta';
+    PillIcon = AlertTriangle;
+    pillTexto = 'uCondo • Confirmar substituição';
+    pillAriaLabel = 'Envio ao uCondo aguardando autorização para substituir leituras';
+  } else if (temErroGeral) {
     pillClasse += ' ucondo-pill-alerta';
     PillIcon = AlertTriangle;
     if (temAtivos) {
@@ -764,6 +792,8 @@ export default function TransferenciasUcondo({ userId }) {
                     retomandoId={retomandoId}
                     onRetomar={handleRetomarEnvio}
                     onConferir={abrirAutoFast}
+                    substituicaoEmResposta={substituicaoEmResposta}
+                    onResponderSubstituicao={responderSubstituicao}
                     renderSugestao={card => (
                       <SugestaoMesUcondo nome={card.nome} sugestao={card.sugestaoMes}
                         ocupado={retomandoId !== null}

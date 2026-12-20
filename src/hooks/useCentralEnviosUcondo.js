@@ -26,6 +26,7 @@ const assinatura = estado => JSON.stringify([
   estado.lotes.map(l => [l.id, l.status]).sort(),
   estado.confirmacoes?.map(c => [c.transferencia_id, c.servico, c.externas, c.dispensadas]).sort(),
   estado.diagnosticos?.map(d => [d.transferencia_id, d.eventos.length, d.resolvida_por]).sort(),
+  estado.substituicoes?.map(s => [s.trabalho_id, s.criado_em]).sort(),
   estado.servidor,
 ]);
 
@@ -100,7 +101,7 @@ export function useCentralEnviosUcondo(userId) {
         try {
           exigirContaOffline(userId);
           // Keep the first page and active transfers only. Detailed logs reload online.
-          const cache = JSON.stringify({ userId, estado: { ...principal, diagnosticos: [], servidor: null } });
+          const cache = JSON.stringify({ userId, estado: { ...principal, diagnosticos: [], substituicoes: [], servidor: null } });
           if (!manual && cache !== cacheSalvo) {
             armazenamentoOffline.setItem(CHAVE_CACHE, cache);
             cacheSalvo = cache;

@@ -156,9 +156,26 @@ const carregarDetalhes = async (client, pedidos) => {
       ids => client.from('ucondo_sugestoes_mes').select('id,transferencia_id,periodo_lancado,periodo_sugerido')
         .in('transferencia_id', ids).eq('status', 'pendente'), lista),
   ]);
+  const substituicoes = await consultarEmGrupos(
+    pedidos.filter(p => p.status === 'despachada' && p.solicitacao_id).map(p => p.id),
+    ids => client.rpc('substituicoes_pendentes_app_ucondo', { p_transferencia_ids: ids }),
+    resposta => resposta.error?.code === 'PGRST202' ? [] : dadosObrigatorios(resposta)
+  );
   const diagnosticos = await consultarEmGrupos(pedidos.map(p => p.id),
     ids => client.rpc('central_diagnosticos_ucondo', { p_ids: ids }), consultarDiagnosticos);
-  return { pedidos, trabalhos, lotes, continuaveis, confirmacoes, sugestoesMes, diagnosticos };
+  return { pedidos, trabalhos, lotes, continuaveis, confirmacoes, sugestoesMes, diagnosticos, substituicoes };
+};
+
+export const responderSubstituicaoUcondo = async (userId, pedido, aceitar) => {
+  const { client, assertActive } = await contexto(userId);
+  const resposta = await client.rpc('responder_substituicao_app_ucondo', {
+    p_transferencia_id: pedido.transferencia_id,
+    p_trabalho_id: pedido.trabalho_id,
+    p_criado_em: pedido.criado_em,
+    p_aceitar: aceitar,
+  });
+  assertActive();
+  if (resposta.error) throw resposta.error;
 };
 
 const carregarPagina = async (client, cursor) => {

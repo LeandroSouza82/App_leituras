@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 import * as XLSX from 'xlsx';
 
@@ -9,6 +10,7 @@ const bundled = await build({
     contents: `export * from './src/services/syncService.js';
       export * from './src/services/syncOfflineService.js';
       export * from './src/services/offlineQueueStorage.js';
+      export { obterLeituraAnterior, obterMapaLeiturasAnteriores } from './src/services/leiturasAnterioresService.js';
       export * from './src/services/servicosImportadosQueue.js';
       export { UCondoImportService } from './src/services/ucondoImportService.js';
       export * from './src/hooks/useOfflineSync.js';
@@ -25,7 +27,7 @@ const bundled = await build({
       if (/supabase(?:\.js)?$/.test(args.path)) return { contents: prefix + 'export const supabase=f.supabase; export const criarClienteParaToken=f.createClient;' };
       if (/networkQualityService(?:\.js)?$/.test(args.path)) return { contents: prefix + 'export const temConexaoInternetUtil=async()=>f.online;' };
       if (/CustomPrompt$/.test(args.path)) return { contents: prefix + `export const customAlert=async()=>{};
-        export const customConfirmDestrutivo=async()=>{f.confirmacoes++;return false};
+        export const customConfirmDestrutivo=async()=>{f.confirmacoes++;return f.aceitarConfirmacao ?? false};
         export const customConfirm=customConfirmDestrutivo;
         export const customPrompt=async()=>null;` };
       if (/filesystem$/.test(args.path)) return { contents: prefix + 'export const Filesystem=f.files; export const Directory={Data:"DATA",Cache:"CACHE"}; export const Encoding={UTF8:"utf8"};' };
@@ -121,6 +123,59 @@ test('importação soma Gás e Energia ao cadastro de Água e preserva unidades 
   assert.equal(JSON.parse(f.data.get('condominios_cache'))[0].tipoLeitura, 'Água, Gás e Energia');
   assert.deepEqual(JSON.parse(f.data.get('fila_sync_condominios')), []);
 });
+test('zeragem confirmada de gás substitui o valor antigo na tela e na fila pelos dois fluxos de importação', async () => {
+  const condominio = { id: 'cond-1', nome: 'Adelino Francisco Vieira' };
+  const planilha = () => {
+    const arquivoReal = process.env.FAST_LEITURAS_PLANILHA_REGRESSAO;
+    if (arquivoReal) return new Uint8Array(readFileSync(arquivoReal));
+    const livro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(livro, XLSX.utils.aoa_to_sheet([
+      [null, 'Condomínio', 'Adelino Francisco Vieira*'],
+      [null, 'Consumo de', 'Gás'],
+      [null, 'Unidade', 'Leitura de Nov/2026', 'Leitura de Dez/2026'],
+      ...Array.from({ length: 17 }, (_, i) => [null, 'Único-' + (101 + i), ' 0,0000', ' 0,0000']),
+    ]));
+    return XLSX.write(livro, { type: 'array' });
+  };
+
+  for (const fluxo of ['cadastro/compartilhamento', 'condomínio']) {
+    const { f, mod } = await fixture();
+    const arquivo = planilha();
+    const { paresComZeros } = mod.UCondoImportService.analisarPlanilhaCompleta(arquivo);
+    assert.equal(paresComZeros.length, 17, fluxo);
+    const nomes = paresComZeros.map(({ unidade }) => unidade.toUpperCase());
+    f.data.set('unidades_cond-1', JSON.stringify([...nomes, 'Extra-999']));
+    f.data.set('leituras_anteriores_cond-1', JSON.stringify([
+      ...nomes.map(unidade => ({ unidade, leitura_anterior_gas: 24.581, leitura_anterior: 12 })),
+      { unidade: 'Extra-999', leitura_anterior_gas: 7 },
+    ]));
+    const importar = fluxo === 'condomínio'
+      ? () => mod.UCondoImportService.atualizarUnidadesCondominio(condominio.id, arquivo, nomes, condominio.nome)
+      : () => mod.UCondoImportService.processarPlanilhaCadastro('gas.xlsx', arquivo, [condominio]);
+
+    const cancelado = await importar();
+    assert.ok(cancelado === null || cancelado.cancelado, fluxo);
+    assert.equal(mod.obterLeituraAnterior(condominio.id, nomes[0], 'GAS'), 24.581);
+    assert.equal(f.data.has('fila_sync_leituras_anteriores'), false);
+
+    f.aceitarConfirmacao = true;
+    const resultado = await importar();
+    assert.equal(resultado.totalZeradas, 17, fluxo);
+    assert.equal(f.confirmacoes, 2, fluxo);
+    const naTela = mod.obterMapaLeiturasAnteriores(condominio.id, 'GAS');
+    for (const nome of nomes) {
+      assert.equal(naTela[nome], 0, nome);
+      assert.equal(mod.obterLeituraAnterior(condominio.id, nome, 'GAS'), 0, nome);
+      assert.equal(mod.obterLeituraAnterior(condominio.id, nome, 'AGUA'), 12, nome);
+    }
+    assert.equal(naTela['Extra-999'], 7);
+    const [lote] = JSON.parse(f.data.get('fila_sync_leituras_anteriores'));
+    assert.equal(lote.servico, 'GAS');
+    assert.equal(lote.leituras.length, 17);
+    assert.ok(lote.leituras.every(item => item.leitura_anterior === 0));
+  }
+});
+
 const leitura = extra => ({
   db_id: crypto.randomUUID(), condominio_id: 'cond-1', condominio_nome: 'Condo', unidade_id: 'A-101',
   servico: 'AGUA', leitura_atual: 228.665, leiturista_id: 'conta-A',
