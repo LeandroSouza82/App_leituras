@@ -129,7 +129,6 @@ export default function TransferenciasUcondo({ userId }) {
     periodo: p.periodo,
     criadoEm: p.created_at,
     condominioId: p.condominio_id,
-    trabalhosIds: p.trabalhos_ids || [],
     servicos: p.servicos || [],
     ...progresso,
     destinoExecucao: lote?.destino_execucao || (p.status === 'aguardando' ? 'aws' : null),
