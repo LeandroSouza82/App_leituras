@@ -2,6 +2,7 @@
 import { AlertTriangle, Camera, CheckCircle2, CircleSlash, ClipboardList, Play, Smartphone } from 'lucide-react';
 import LinhaEtapa from './LinhaEtapa';
 import DiagnosticoEnvio from './DiagnosticoEnvio';
+import PendenciasUnidade from './PendenciasUnidade';
 import {
   explicacaoFalha, fotosEsperadas, leiturasEsperadas, rotuloMes, rotuloServicos, tempoRelativo, tituloEtapa,
 } from '../../../utils/enviosUcondoApresentacao';
@@ -99,6 +100,11 @@ export default function CardEnvioAgora({
       {pausado && !pedido && !card.sugestaoMes && (
         card.diagnostico ? <DiagnosticoEnvio diagnostico={card.diagnostico} /> :
           <div className="envios-pausa"><p>{explicacaoFalha(card)}</p></div>
+      )}
+
+      {pausado && card.remoto && (
+        <PendenciasUnidade trabalhosIds={card.trabalhosIds}
+          onTodasDecididas={podeAgir && !ocupado ? () => onRetomar(card) : undefined} />
       )}
 
       {card.exigeConferencia && !pedido && (
