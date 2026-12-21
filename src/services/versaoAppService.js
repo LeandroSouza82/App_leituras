@@ -32,7 +32,9 @@ export function codigoDaInfo(info) {
   return Number.isInteger(codigo) && codigo > 0 ? codigo : null;
 }
 
-export function avisoVersaoFechado(config, storage = globalThis.localStorage) {
+// O aviso fechado vale só até o app ser fechado (sessionStorage): ao abrir de novo,
+// enquanto não atualizar, o aviso volta a aparecer.
+export function avisoVersaoFechado(config, storage = globalThis.sessionStorage) {
   try {
     return Boolean(config) && storage.getItem(CHAVE_AVISO_VERSAO_FECHADO) === String(config.atual);
   } catch {
@@ -40,7 +42,7 @@ export function avisoVersaoFechado(config, storage = globalThis.localStorage) {
   }
 }
 
-export function fecharAvisoVersao(config, storage = globalThis.localStorage) {
+export function fecharAvisoVersao(config, storage = globalThis.sessionStorage) {
   if (!config) return;
   try { storage.setItem(CHAVE_AVISO_VERSAO_FECHADO, String(config.atual)); } catch { /* Armazenamento indisponível. */ }
 }

@@ -1,0 +1,11 @@
+/*
+ * Bloqueia o zoom de pinça (dois dedos) e o duplo toque em todo o app,
+ * como num aplicativo nativo. A rolagem normal continua.
+ * Fotos ampliadas usam o próprio botão/toque do componente, não a pinça.
+ */
+html,
+body {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
