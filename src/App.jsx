@@ -190,9 +190,12 @@ const MainApp = ({ userId, onLogout, pendingNotificationAction, onNotificationAc
           }
 
           if (resultado?.tipo === 'atualizado') {
-            const mensagem = resultado.servico
+            let mensagem = resultado.servico
               ? `Planilha de ${resultado.servico} importada para "${resultado.condominio.nome}"!`
               : `Unidades do condomínio "${resultado.condominio.nome}" atualizadas!`;
+            if (resultado.totalZeradas) {
+              mensagem = `Leitura anterior de gás definida como 0,0000 em ${resultado.totalZeradas} unidades de "${resultado.condominio.nome}".`;
+            }
             await customAlert(`✅ ${mensagem}`);
             showToast(mensagem, 'success');
             await recarregarCondominios();

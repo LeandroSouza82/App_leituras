@@ -36,6 +36,7 @@ export const classificarEnvios = (cards, agora = Date.now()) => {
   const abas = { agora: [], fila: [], historico: [] };
   for (const card of cards || []) {
     if (card.completo || card.resolvidaPor) { abas.historico.push(card); continue; }
+    if (card.substituicao) { abas.agora.push(card); continue; }
     if (card.falhou) {
       const momento = momentoDoCard(card);
       if (momento === null || agora - momento <= FALHA_RECENTE_MS) abas.agora.push(card);

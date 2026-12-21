@@ -16,6 +16,7 @@ function Atalho({ Icone, tipo, titulo, valor, onClick }) {
 
 export default function PainelAgora({
   itens, agora, contagemHistorico, retomandoId, onRetomar, onConferir, renderSugestao, onVerHistorico,
+  substituicaoEmResposta, onResponderSubstituicao,
 }) {
   const { concluidos, falhas } = contagemHistorico;
   return (
@@ -35,6 +36,8 @@ export default function PainelAgora({
           retomando={retomandoId === card.id}
           onRetomar={onRetomar}
           onConferir={onConferir}
+          substituicaoEmResposta={substituicaoEmResposta}
+          onResponderSubstituicao={onResponderSubstituicao}
           sugestao={card.sugestaoMes ? renderSugestao(card) : null}
         />
       ))}

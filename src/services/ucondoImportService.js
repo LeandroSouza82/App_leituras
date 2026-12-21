@@ -193,7 +193,27 @@ export const UCondoImportService = {
     const workbook = (fileDataOuWorkbook && fileDataOuWorkbook.SheetNames)
       ? fileDataOuWorkbook
       : this.lerWorkbook(fileDataOuWorkbook);
-    return analisarPlanilhaCompleta(workbook);
+    const resultado = analisarPlanilhaCompleta(workbook);
+    const { pares, metadados } = resultado;
+    if (metadados.servico !== 'GAS' || pares.some(par => par.leituraAnterior !== null)) {
+      return resultado;
+    }
+
+    // O uCondo também usa zero quando um mês não tem leitura. Só oferecemos
+    // o reset se houver um zero explícito para cada unidade do relatório.
+    const { pares: paresComZeros } = analisarPlanilhaCompleta(workbook, undefined, { aceitarZero: true });
+    if (paresComZeros.every(par => par.leituraAnterior === 0)) {
+      return { ...resultado, paresComZeros };
+    }
+    return resultado;
+  },
+
+  confirmarZeragemGas(nome, total) {
+    return customConfirmDestrutivo(
+      `Após a troca de medidores em "${nome}", deseja definir a leitura anterior de gás de ${total} unidades como 0,0000?`,
+      'Zerar leituras anteriores de gás',
+      'Confirmar zero'
+    );
   },
 
   /**
@@ -365,7 +385,7 @@ export const UCondoImportService = {
     try {
       // 1. Ler o arquivo de forma segura e extrair dados via módulo puro
       const workbook = this.lerWorkbook(fileData);
-      const { pares, metadados } = this.analisarPlanilhaCompleta(workbook);
+      const { pares, metadados, paresComZeros } = this.analisarPlanilhaCompleta(workbook);
       const unidades = pares.map(p => p.unidade);
       const temLeituras = pares.some(p => p.leituraAnterior !== null);
       const servicoPlanilha = metadados?.servico || null;
@@ -440,13 +460,18 @@ export const UCondoImportService = {
         // 4. Se o condomínio já existe: Pergunta se deseja substituir
         if (condExistente) {
           if (servicoPlanilha) {
-            const unidadesImportadas = await this.persistirUnidadesLocal(condExistente.id, pares, servicoPlanilha, true);
+            if (paresComZeros && !await this.confirmarZeragemGas(condExistente.nome, paresComZeros.length)) {
+              return { cancelado: true };
+            }
+            const paresParaSalvar = paresComZeros ?? pares;
+            const unidadesImportadas = await this.persistirUnidadesLocal(condExistente.id, paresParaSalvar, servicoPlanilha, true);
             await sincronizarNomePlanilhaUcondo(condExistente.id, metadados.nomeOficial).catch(() => {});
             return {
               tipo: 'atualizado',
               condominio: condExistente,
               servico: servicoPlanilha,
               totalUnidades: unidadesImportadas.length,
+              totalZeradas: paresComZeros?.length ?? 0,
             };
           }
 
@@ -561,7 +586,7 @@ export const UCondoImportService = {
       }
 
       // 1. Extração estruturada de pares e metadados via módulo puro
-      const { pares, metadados } = this.analisarPlanilhaCompleta(workbook);
+      const { pares, metadados, paresComZeros } = this.analisarPlanilhaCompleta(workbook);
       const novasUnidades = pares.map(p => p.unidade);
       const servico = metadados?.servico || null;
       const temLeituras = pares.some(p => p.leituraAnterior !== null);
@@ -598,14 +623,20 @@ export const UCondoImportService = {
         }
       }
 
+      if (paresComZeros && !await this.confirmarZeragemGas(condominoAtualNome || metadados.nome, paresComZeros.length)) {
+        return null;
+      }
+      const paresParaSalvar = paresComZeros ?? pares;
+
       // 3. Persistência canônica
-      const unidades = await this.persistirUnidadesLocal(condominioId, pares, servico, Boolean(servico), unidadesAtuais);
+      const unidades = await this.persistirUnidadesLocal(condominioId, paresParaSalvar, servico, Boolean(servico), unidadesAtuais);
       await sincronizarNomePlanilhaUcondo(condominioId, metadados.nomeOficial).catch(() => {});
 
       return {
         unidades,
         servico,
-        totalLeituras: pares.filter(p => p.leituraAnterior !== null).length,
+        totalLeituras: paresParaSalvar.filter(p => p.leituraAnterior !== null).length,
+        totalZeradas: paresComZeros?.length ?? 0,
       };
     } catch (error) {
       throw error;

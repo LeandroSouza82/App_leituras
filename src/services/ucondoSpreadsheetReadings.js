@@ -9,7 +9,7 @@ import { normalizarTexto } from './ucondoSpreadsheetMetadata.js';
  * - Reconhecer cabeçalhos datados ("Leitura de Set/2026") e legados ("Leitura anterior", etc.).
  * - Extrair mês/ano e calcular score cronológico (ano * 12 + mes).
  * - Selecionar a última leitura válida por unidade (cronológica, com fallback individual).
- * - Preservar o valor zero (0) como válido, sem converter vazios/inválidos em zero.
+ * - Reconhecer zeros explícitos quando a importação de troca de medidores solicitar.
  * - Usar exclusivamente parseLeituraNumerica como conversor canônico.
  *
  * Não acessa DOM, localStorage, Supabase ou bibliotecas de interface.
@@ -123,7 +123,8 @@ export const ehColunaLeituraAnterior = (str) => {
  * @param {Array<Array<any>>} rawData
  * @returns {Array<{ unidade: string, leituraAnterior: number|null }>}
  */
-export const extrairUnidadesELeiturasFromRaw = (rawData) => {
+export const extrairUnidadesELeiturasFromRaw = (rawData, { aceitarZero = false } = {}) => {
+  const leituraValida = (num) => num > 0 || (aceitarZero && num === 0);
   if (!rawData || !Array.isArray(rawData) || rawData.length === 0) {
     throw new Error('A planilha selecionada está vazia.');
   }
@@ -209,11 +210,11 @@ export const extrairUnidadesELeiturasFromRaw = (rawData) => {
       let leituraEncontrada = null;
 
       // 1. Tenta a coluna datada mais recente preenchida especificamente para ESTA unidade
-      // Ignora zeros que representam meses não preenchidos e busca a última leitura positiva
+      // Por padrão, zeros em relatórios mensais podem representar meses não preenchidos.
       for (const col of colunasDatadas) {
         const cell = row[col.idx];
         const num = parseLeituraNumerica(cell);
-        if (num !== null && num > 0) {
+        if (leituraValida(num)) {
           leituraEncontrada = num;
           break;
         }
@@ -222,13 +223,13 @@ export const extrairUnidadesELeiturasFromRaw = (rawData) => {
       // 2. Fallback para cabeçalho legado de anterior
       if (leituraEncontrada === null && legacyAnteriorIdx !== -1) {
         const num = parseLeituraNumerica(row[legacyAnteriorIdx]);
-        if (num !== null && num > 0) leituraEncontrada = num;
+        if (leituraValida(num)) leituraEncontrada = num;
       }
 
       // 3. Fallback para "Leitura" genérica (quando não há "Leitura Atual")
       if (leituraEncontrada === null && legacyGenericaIdx !== -1 && legacyAtualIdx === -1) {
         const num = parseLeituraNumerica(row[legacyGenericaIdx]);
-        if (num !== null && num > 0) leituraEncontrada = num;
+        if (leituraValida(num)) leituraEncontrada = num;
       }
 
       pares.push({ unidade: nomeUnidade, leituraAnterior: leituraEncontrada });

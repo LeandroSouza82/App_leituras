@@ -9,10 +9,11 @@ import { FilePickerService } from '../../services/filePickerService';
 import { UCondoImportService } from '../../services/ucondoImportService';
 import './ModalGerenciarUnidades.css';
 
-const ModalGerenciarUnidades = ({ isOpen, onClose, condominioId, condominioNome, onUnidadesAtualizadas }) => {
+const ModalGerenciarUnidades = ({ isOpen, onClose, condominioId, condominioNome, unidadesAtuais, onUnidadesAtualizadas }) => {
   const [tab, setAba] = useState('importar'); // 'importar' | 'gerar' | 'avulso'
   const [unidadesTemp, setUnidadesTemp] = useState([]);
   const [paresImportados, setParesImportados] = useState([]);
+  const [planilhaZerada, setPlanilhaZerada] = useState(false);
   const [nomeOficial, setNomeOficial] = useState(null);
   const [servicoExtraido, setServicoExtraido] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -32,9 +33,7 @@ const ModalGerenciarUnidades = ({ isOpen, onClose, condominioId, condominioNome,
 
   const processarFileData = async (fileData) => {
     try {
-      const result = UCondoImportService.analisarPlanilhaCompleta(fileData);
-      const pares = result.pares;
-      const metadados = result.metadados;
+      const { pares, metadados, paresComZeros } = UCondoImportService.analisarPlanilhaCompleta(fileData);
 
       if (!pares || pares.length === 0) {
         throw new Error('Nenhuma unidade identificada na planilha.');
@@ -43,7 +42,8 @@ const ModalGerenciarUnidades = ({ isOpen, onClose, condominioId, condominioNome,
       if (metadados.nome && condominioNome && !encontrarCondominioDaPlanilha([{ nome: condominioNome }], metadados.nome)) {
         if (!await customConfirm(`A planilha é de "${metadados.nome}", mas você está em "${condominioNome}". Deseja vincular esta planilha aqui?`)) return;
       }
-      setParesImportados(pares);
+      setParesImportados(paresComZeros ?? pares);
+      setPlanilhaZerada(Boolean(paresComZeros));
       setNomeOficial(metadados.nomeOficial || null);
 
       const servicoDetectado = metadados?.servico || null;
@@ -154,11 +154,20 @@ const ModalGerenciarUnidades = ({ isOpen, onClose, condominioId, condominioNome,
         return;
       }
 
-      await UCondoImportService.persistirUnidadesLocal(condominioId, paresParaSalvar, servicoParaSalvar);
+      const totalZeradas = planilhaZerada
+        ? paresParaSalvar.filter(par => par.leituraAnterior === 0).length
+        : 0;
+      if (totalZeradas && !await UCondoImportService.confirmarZeragemGas(condominioNome, totalZeradas)) return;
+
+      const unidadesSalvas = await UCondoImportService.persistirUnidadesLocal(
+        condominioId, paresParaSalvar, servicoParaSalvar, Boolean(totalZeradas), unidadesAtuais
+      );
       await sincronizarNomePlanilhaUcondo(condominioId, nomeOficial).catch(() => {});
 
-      onUnidadesAtualizadas(unidadesTemp);
-      await customAlert('✅ Unidades salvas permanentemente no dispositivo!');
+      onUnidadesAtualizadas(unidadesSalvas);
+      await customAlert(totalZeradas
+        ? `Leitura anterior de gás definida como 0,0000 em ${totalZeradas} unidades.`
+        : '✅ Unidades salvas permanentemente no dispositivo!');
       onClose();
     } catch (error) {
       await customAlert('Erro ao persistir dados: ' + error.message);

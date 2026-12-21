@@ -38,6 +38,20 @@ test('offline click is durable; AWS is requested only after the photo and exact 
   await api.processarEnviosUcondo('A');assert.equal(f.calls.length,1);assert.equal(f.calls[0].args.p_condominio_id,'condo');
   await api.processarEnviosUcondo('A');assert.equal(f.calls.length,1);
 });
+test('a confirmação envia somente a decisão para o trabalho e o aviso exibidos', async () => {
+  const { f, api } = await fixture();
+  const pedido = { transferencia_id: 'envio-gas', trabalho_id: 'trabalho-gas', criado_em: '2026-12-18T22:00:00Z' };
+  await api.responderSubstituicaoUcondo('A', pedido, true);
+  assert.deepEqual(f.calls, [{
+    name: 'responder_substituicao_app_ucondo',
+    args: { p_transferencia_id: pedido.transferencia_id, p_trabalho_id: pedido.trabalho_id,
+      p_criado_em: pedido.criado_em, p_aceitar: true },
+  }]);
+  f.user = 'B';
+  await assert.rejects(api.responderSubstituicaoUcondo('A', pedido, true), /Entre novamente/);
+  assert.equal(f.calls.length, 1);
+});
+
 test('leaving a condo and collecting another does not cancel or replace the first request',async()=>{
   const {f,api}=await fixture();const first=api.registrarEnvioUcondo(f.input);
   const second=api.registrarEnvioUcondo({...f.input,condominioId:'next',itens:[{...f.input.itens[0],db_id:'next',condominio_id:'next'}]});

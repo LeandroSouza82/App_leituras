@@ -1,0 +1,51 @@
+/* Pendências por unidade dentro do detalhe do envio. Usa os botões .envios-btn já existentes. */
+.pendencias-unidade {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.pendencias-unidade-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #f3d9a4;
+  border-radius: 10px;
+  background: #fffaf0;
+}
+
+.pendencias-unidade-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+  color: #8a5a00;
+}
+
+.pendencias-unidade-estado {
+  margin-left: auto;
+  font-size: 0.82rem;
+  color: #8a5a00;
+}
+
+.pendencias-unidade-motivo,
+.pendencias-unidade-aviso {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #4a4a4a;
+}
+
+.pendencias-unidade-aviso {
+  color: #b3261e;
+}
+
+.pendencias-unidade-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pendencias-unidade-acoes .envios-btn {
+  flex: 1 1 140px;
+}
