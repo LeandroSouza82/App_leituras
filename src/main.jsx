@@ -4,6 +4,7 @@ import App from './App';
 import ErrorBoundary from './components/ErrorBoundary/ErrorBoundary';
 import VerificadorVersao from './components/AtualizacaoApp/VerificadorVersao';
 import './index.css';
+import './semZoom.css';
 import { defineCustomElements } from '@ionic/pwa-elements/loader';
 import { initGoogleAuth } from './services/googleAuthService';
 import { inicializarSentry } from './services/sentryService';
