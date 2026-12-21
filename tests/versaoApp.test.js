@@ -89,3 +89,10 @@ test('convite oferece o APK da última release do GitHub quando é a mais nova',
   assert.equal(versaoMaisNova(null, { nome: '1.2.40', url: 'https://a/2.apk' }, github).nome, '1.2.40');
   assert.equal(versaoMaisNova(null, null), null);
 });
+
+test('aviso fechado vale só para a sessão do app (sessionStorage)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const fonte = readFileSync(new URL('../src/services/versaoAppService.js', import.meta.url), 'utf8');
+  assert.match(fonte, /avisoVersaoFechado\(config, storage = globalThis\.sessionStorage\)/);
+  assert.match(fonte, /fecharAvisoVersao\(config, storage = globalThis\.sessionStorage\)/);
+});
